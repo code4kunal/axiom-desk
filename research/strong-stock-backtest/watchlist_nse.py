@@ -1,0 +1,173 @@
+"""NSE (current Nifty 500), 2021-2025: the cream watchlist, its tightest rule, and the
+return of each watchlist trade until the first close below the 10-day DEMA.
+
+A watchlist setup is one (stock, swing low, swing high). It "lists" on the first day in
+the window where every watchlist rule holds; no entry trigger is required. The trade buys
+the next open and sells the next open after the first close below DEMA-10 (no stop, no
+target). A second version waits for the first close above DEMA-10 within 10 sessions of
+listing and buys the next open. Run: python watchlist_nse.py
+"""
+
+import numpy as np
+import pandas as pd
+import run
+from hvrp import Params, dema, pivot_lows, volume_profile
+
+W0, W1 = pd.Timestamp("2021-01-01"), pd.Timestamp("2025-12-31")
+RULES = ["poc_upper40", "retr_38_62", "val_defended", "vol_contraction"]
+EXTRA = ["rs_top30", "sector_top5", "regime"]
+RT_COST = 0.0025  # India delivery round trip incl. 10 bps slippage per side, approx (UNVERIFIED)
+
+
+def main():
+    P = run.prepare("india")
+    p = Params()
+    days = P["c"].index[(P["c"].index >= W0) & (P["c"].index <= W1)]
+    setups, daily = {}, []  # (tk, s, j) -> info; daily rows for watchlist size
+    for tk in P["tick"]:
+        m = P["c"][tk].notna() & P["o"][tk].notna() & P["h"][tk].notna() & P["l"][tk].notna()
+        if m.sum() < 300:
+            continue
+        dates = P["c"].index[m]
+        op, hi, lo, cl, vol = (P[f][tk][m].to_numpy(float) for f in ("o", "h", "l", "c", "v"))
+        ok = P["ok"][tk][m].to_numpy(bool)
+        tv = cl * vol
+        piv_idx = np.flatnonzero(pivot_lows(lo, p.k))
+        dm = dema(cl, 10)
+        prof = {}
+        for t in range(p.min_bars, len(cl)):
+            if not (W0 <= dates[t] <= W1) or not ok[t]:
+                continue
+            w0 = t - p.pb_bars[1]
+            j = w0 + int(np.argmax(hi[w0 : t + 1]))
+            if t - j < p.pb_bars[0]:
+                continue
+            cand = piv_idx[(piv_idx >= j - p.adv_bars[1]) & (piv_idx <= j - p.adv_bars[0])]
+            if not len(cand):
+                continue
+            s = int(cand[np.argmin(lo[cand])])
+            if lo[s] > lo[s : j + 1].min() or hi[j] < hi[s : t + 1].max():
+                continue
+            sh, sl = hi[j], lo[s]
+            rng = sh - sl
+            if rng / sl < p.adv_min:
+                continue
+            if (s, j) not in prof:
+                prof[(s, j)] = volume_profile(
+                    hi[s : j + 1], lo[s : j + 1], cl[s : j + 1], vol[s : j + 1], p.bins, p.va
+                )
+            pr = prof[(s, j)]
+            r = (sh - lo[j + 1 : t + 1].min()) / rng
+            g = {
+                "poc_upper40": (pr["poc"] - sl) / rng >= p.poc_pos,
+                "retr_38_62": p.retr[0] <= r <= p.retr[1],
+                "val_defended": (cl[j + 1 : t + 1] < pr["val"]).sum() <= p.max_below,
+                "vol_contraction": tv[j + 1 : t + 1].mean() / tv[s : j + 1].mean() <= p.contraction,
+            }
+            d = dates[t]
+            x = {
+                "rs_top30": P["rs_rank"].at[d, tk] >= 0.7,
+                "sector_top5": P["sec_rank"].at[d, tk] <= 5,
+                "regime": bool(P["regime"].at[d]),
+            }
+            key = (tk, s, j)
+            st = setups.setdefault(key, {"pass_any": set(), "drop_one": set(), "list_t": None})
+            npass = sum(g.values())
+            for k in RULES:  # this rule alone fails while the other three hold
+                if npass == len(RULES) - 1 and not g[k]:
+                    st["drop_one"].add(k)
+            for i in range(len(RULES) + 1):  # funnel: first i rules all hold on some day
+                if all(g[k] for k in RULES[:i]):
+                    st["pass_any"].add(i)
+            if npass == len(RULES):
+                daily.append({"date": d, "tk": tk, **x})
+                if st["list_t"] is None:
+                    st["list_t"] = t
+                    st.update(x)
+                    st["trade"] = _trade(op, cl, dm, t, dates)
+                    up = [b for b in range(t, min(t + 11, len(cl) - 1)) if cl[b] > dm[b]]
+                    st["trade_up"] = _trade(op, cl, dm, up[0], dates) if up else None
+    _report(setups, pd.DataFrame(daily), days)
+
+
+def _trade(op, cl, dm, t, dates):
+    """Buy open t+1; sell next open after the first close below DEMA-10 from t+1 on."""
+    e = t + 1
+    if e >= len(cl):
+        return None
+    for b in range(e, len(cl) - 1):
+        if cl[b] < dm[b]:
+            seg = cl[e : b + 1]
+            return {
+                "entry_date": dates[e],
+                "exit_date": dates[b + 1],
+                "sessions": b + 1 - e,
+                "peak_close_pct": 100 * (seg.max() / op[e] - 1),
+                "ret_pct": 100 * (op[b + 1] / op[e] - 1),
+            }
+    return None  # never closed below DEMA before the data ended
+
+
+def _report(setups, daily, days):
+    n = len(setups)
+    print(f"setups (stock, swing low, swing high) with a >=20% advance, pulling back: {n}")
+    print("\nFUNNEL (setups where rules 1..i all hold on at least one day)")
+    prev = n
+    for i, k in enumerate(RULES, 1):
+        c = sum(i in s["pass_any"] for s in setups.values())
+        print(f"  {i}. {k:16s} {c:6d}   keeps {c / prev:5.1%} of the previous row")
+        prev = c
+    listed = [s for s in setups.values() if s["list_t"] is not None]
+    print("\nONE RULE REMOVED (setups that would list if only this rule were dropped)")
+    for k in RULES:
+        extra = sum(k in s["drop_one"] and s["list_t"] is None for s in setups.values())
+        print(f"  without {k:16s} +{extra:5d}  ->  {len(listed) + extra}")
+    w = daily.groupby("date")["tk"].nunique().reindex(days, fill_value=0) if len(daily) else None
+    print(f"\nWATCHLIST: {len(listed)} setups listed in 2021-2025")
+    if w is not None:
+        print(
+            f"  stocks on the list per day: mean {w.mean():.2f}, median {w.median():.0f}, "
+            f"empty on {(w == 0).mean():.0%} of days"
+        )
+    for col, title in (
+        ("trade", "BUY NEXT OPEN AFTER LISTING"),
+        ("trade_up", "BUY NEXT OPEN AFTER THE FIRST CLOSE ABOVE DEMA-10 (within 10 sessions)"),
+    ):
+        print(f"\n=== {title}")
+        _perf(listed, col)
+
+
+def _perf(listed, col):
+    for label, f in (
+        ("cream watchlist", lambda s: True),
+        ("+ RS top 30%", lambda s: s["rs_top30"]),
+        ("+ RS + sector top 5", lambda s: s["rs_top30"] and s["sector_top5"]),
+        ("+ RS + sector + regime", lambda s: s["rs_top30"] and s["sector_top5"] and s["regime"]),
+    ):
+        tr = pd.DataFrame([s[col] for s in listed if f(s) and s[col] is not None])
+        if not len(tr):
+            print(f"\n{label}: 0 trades")
+            continue
+        net = tr["ret_pct"] - 100 * RT_COST
+        pf = net[net > 0].sum() / -net[net <= 0].sum()
+        by_year = tr["entry_date"].dt.year.value_counts().sort_index().to_dict()
+        q = tr["peak_close_pct"].quantile([0.5, 0.75, 0.9]).round(2).tolist()
+        print(f"\n{label}: {len(tr)} trades, by year {by_year}")
+        print(
+            f"  best close before the DEMA break, % over entry: median/75th/90th {q}, "
+            f"max {tr['peak_close_pct'].max():.1f}"
+        )
+        print(
+            f"  realised (exit next open after close < DEMA-10), net of {RT_COST:.2%}: "
+            f"mean {net.mean():.2f}%  median {net.median():.2f}%  win {(net > 0).mean():.1%}  "
+            f"PF {pf:.2f}  median hold {tr['sessions'].median():.0f} sessions"
+        )
+        print(
+            f"  share reaching +5% / +10% / +20% before the break: "
+            f"{(tr['peak_close_pct'] >= 5).mean():.0%} / {(tr['peak_close_pct'] >= 10).mean():.0%}"
+            f" / {(tr['peak_close_pct'] >= 20).mean():.0%}"
+        )
+
+
+if __name__ == "__main__":
+    main()
