@@ -290,7 +290,7 @@ def scan_stock(op, hi, lo, cl, vol, bench, ok, p, funnel=None):
     return out
 
 
-def strong_start_trade(op, lo, cl, hb, t, wait=10, horizon=None):
+def strong_start_trade(op, lo, cl, hb, t, wait=10, horizon=None, strict=False):
     """Strong-start entry within `wait` sessions after a watchlist listing on day t.
 
     hb[b] is day b's hourly bars as rows (open, high, low, close), or None. Day b qualifies
@@ -299,13 +299,28 @@ def strong_start_trade(op, lo, cl, hb, t, wait=10, horizon=None):
     max(first-hour high, that bar's open). Stop: that entry bar's low, live from the next
     bar (gaps fill at the open). Exit: stop, else the close of day b + horizon, else the
     last close ("open_at_end"). Returns None when no entry triggers.
+
+    strict adds: open within [prior close, +3%]; open in the bottom 25% of the first-hour
+    range; first-hour close in its top 30% and >= 0.5% above the prior close; the break
+    must come by the fourth hourly bar (12:15 on NSE).
     """
     for b in range(t + 1, min(t + wait + 1, len(cl))):
         h = hb[b]
         if h is None or len(h) < 2 or h[0, 0] < cl[b - 1] or h[0, 3] <= h[0, 0]:
             continue
-        trig = h[0, 1]
-        k = next((k for k in range(1, len(h)) if h[k, 1] > trig), None)
+        o1, h1, l1, c1 = h[0]
+        rng = h1 - l1
+        if strict and not (
+            o1 <= cl[b - 1] * 1.03
+            and rng > 0
+            and o1 - l1 <= 0.25 * rng
+            and c1 - l1 >= 0.70 * rng
+            and c1 >= cl[b - 1] * 1.005
+        ):
+            continue
+        trig = h1
+        last = min(len(h), 4) if strict else len(h)
+        k = next((k for k in range(1, last) if h[k, 1] > trig), None)
         if k is None:
             continue
         entry, stop = max(trig, h[k, 0]), h[k, 2]

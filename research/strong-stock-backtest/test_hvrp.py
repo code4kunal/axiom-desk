@@ -292,3 +292,46 @@ def test_strong_start_waits_only_within_window():
     hourly = [None, weak, weak, SS_DAY]
     assert _ss(daily, hourly, wait=2) is None
     assert _ss(daily, hourly, wait=3)["e"] == 3
+
+
+# strict strong start: open in [prior close, +3%], open in the bottom 25% of the first-hour
+# range, first-hour close in its top 30% and >= +0.5% over the prior close, break by bar 3.
+def _sss(hour_rows, prev_close=100.0, horizon=None):
+    daily = np.array([[prev_close, prev_close - 1, prev_close], [100.2, 99, 103], [103, 102, 103]])
+    hb = [None, np.array(hour_rows, float), None]
+    return strong_start_trade(daily[:, 0], daily[:, 1], daily[:, 2], hb, 0, 10, horizon, True)
+
+
+STRICT_OK = [[100.2, 101.4, 100.0, 101.3], [101.3, 102, 101.1, 101.9]]
+
+
+def test_strict_strong_start_accepts_a_clean_day():
+    tr = _sss(STRICT_OK)
+    assert (tr["entry"], tr["stop"]) == (101.4, 101.1)
+
+
+def test_strict_rejects_gap_above_3pct():
+    rows = [[103.5, 105, 103.4, 104.9], [104.9, 105.5, 104.7, 105.4]]
+    assert _sss(rows) is None
+
+
+def test_strict_rejects_open_far_above_first_hour_low():
+    rows = [[100.8, 101.4, 100.0, 101.3], [101.3, 102, 101.1, 101.9]]  # open at 57% of range
+    assert _sss(rows) is None
+
+
+def test_strict_rejects_weak_first_hour_close():
+    rows = [[100.2, 101.4, 100.0, 100.9], [100.9, 102, 100.8, 101.9]]  # close at 64% of range
+    assert _sss(rows) is None
+
+
+def test_strict_rejects_first_hour_gain_under_half_pct():
+    rows = [[100.05, 100.5, 100.0, 100.45], [100.45, 101, 100.4, 100.9]]  # +0.45% on the close
+    assert _sss(rows) is None
+
+
+def test_strict_rejects_late_breakout():
+    flat = [101.3, 101.35, 101.1, 101.3]
+    rows = [STRICT_OK[0], flat, flat, flat, [101.3, 102, 101.2, 101.9]]  # breaks in bar 4
+    assert _sss(rows) is None
+    assert _sss([STRICT_OK[0], flat, flat, [101.3, 102, 101.2, 101.9]])["entry"] == 101.4

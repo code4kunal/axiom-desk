@@ -132,16 +132,19 @@ def main():
                     up = [b for b in range(t, min(t + 11, len(cl) - 1)) if cl[b] > dm[b]]
                     st["trade_up"] = _trade(op, cl, dm, up[0], dates) if up else None
                     if SAME:
-                        st["ss"] = {hz: _ss(op, lo, cl, hb, t, hz, dates) for hz in HORIZONS}
+                        for key, strict in (("ss", False), ("ss_strict", True)):
+                            st[key] = {
+                                hz: _ss(op, lo, cl, hb, t, hz, dates, strict) for hz in HORIZONS
+                            }
     _report(setups, pd.DataFrame(daily), days)
 
 
 HORIZONS = (None, 5, 10, 20)  # None: stop only, marked at the last close if never stopped
 
 
-def _ss(op, lo, cl, hb, t, horizon, dates):
+def _ss(op, lo, cl, hb, t, horizon, dates, strict=False):
     """Strong-start entry within 10 sessions of listing; stop = entry hourly bar's low."""
-    tr = strong_start_trade(op, lo, cl, hb, t, 10, horizon)
+    tr = strong_start_trade(op, lo, cl, hb, t, 10, horizon, strict)
     if tr is None:
         return None
     risk = tr["entry"] - tr["stop"]
@@ -209,24 +212,30 @@ def _report(setups, daily, days):
         print(f"\n=== {title}")
         _perf(listed, col)
     if SAME:
-        _perf_ss(listed)
+        _perf_ss(listed, "ss", "STRONG START (1h, loose): open >= prior close, green first hour")
+        _perf_ss(
+            listed,
+            "ss_strict",
+            "STRONG START (1h, strict): open 0-3% over prior close and near the first-hour low, "
+            "first hour closes in its top 30% and >= +0.5%, break by the 12:15 bar",
+        )
 
 
-def _perf_ss(listed):
-    print("\n=== STRONG START (1h): green first hour, open >= prior close, buy the break of the")
-    print("    first-hour high; stop = entry bar low; no trail. Exit: stop, or close of day N.")
+def _perf_ss(listed, key, title):
+    print(f"\n=== {title}")
+    print("    buy the break of the first-hour high; stop = entry bar low; no trail.")
     for hz in HORIZONS:
         name = "stop only (open trades marked at the last close)" if hz is None else f"N={hz}"
-        out = [{"ticker": s["tk"], **s["ss"][hz]} for s in listed if s["ss"][hz] is not None]
+        out = [{"ticker": s["tk"], **s[key][hz]} for s in listed if s[key][hz] is not None]
         tag = "stop_only" if hz is None else f"n{hz}"
-        pd.DataFrame(out).to_csv(run.OUT / f"watchlist_ss_{tag}{TAG}.csv", index=False)
+        pd.DataFrame(out).to_csv(run.OUT / f"watchlist_{key}_{tag}{TAG}.csv", index=False)
         print(f"\n-- {name}")
         for label, f in (
             ("cream watchlist", lambda s: True),
             ("+ RS top 30%", lambda s: s["rs_top30"]),
             ("+ RS + sector top 5", lambda s: s["rs_top30"] and s["sector_top5"]),
         ):
-            tr = pd.DataFrame([s["ss"][hz] for s in listed if f(s) and s["ss"][hz] is not None])
+            tr = pd.DataFrame([s[key][hz] for s in listed if f(s) and s[key][hz] is not None])
             if not len(tr):
                 print(f"  {label}: 0 trades")
                 continue
