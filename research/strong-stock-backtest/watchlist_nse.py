@@ -71,7 +71,9 @@ def main():
                 "regime": bool(P["regime"].at[d]),
             }
             key = (tk, s, j)
-            st = setups.setdefault(key, {"pass_any": set(), "drop_one": set(), "list_t": None})
+            st = setups.setdefault(
+                key, {"tk": tk, "pass_any": set(), "drop_one": set(), "list_t": None}
+            )
             npass = sum(g.values())
             for k in RULES:  # this rule alone fails while the other three hold
                 if npass == len(RULES) - 1 and not g[k]:
@@ -99,6 +101,7 @@ def _trade(op, cl, dm, t, dates):
         if cl[b] < dm[b]:
             seg = cl[e : b + 1]
             return {
+                "signal_date": dates[t],
                 "entry_date": dates[e],
                 "exit_date": dates[b + 1],
                 "sessions": b + 1 - e,
@@ -133,6 +136,8 @@ def _report(setups, daily, days):
         ("trade", "BUY NEXT OPEN AFTER LISTING"),
         ("trade_up", "BUY NEXT OPEN AFTER THE FIRST CLOSE ABOVE DEMA-10 (within 10 sessions)"),
     ):
+        out = [{"ticker": s["tk"], **s[col]} for s in listed if s[col] is not None]
+        pd.DataFrame(out).to_csv(run.OUT / f"watchlist_{col}.csv", index=False)
         print(f"\n=== {title}")
         _perf(listed, col)
 
