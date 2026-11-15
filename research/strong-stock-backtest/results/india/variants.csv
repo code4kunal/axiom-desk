@@ -1,0 +1,11 @@
+variant,cagr_pct,total_return_pct,max_dd_pct,sharpe,trades,win_rate_pct,profit_factor,exposure_pct
+primary,0.0,0.0,0.0,,0,,,0.0
+relaxed,-0.06,-0.62,-5.65,-0.031,48,22.92,0.956,2.48
+no_sector_gate,-0.26,-2.81,-3.71,-0.377,10,20.0,0.198,0.38
+no_regime_gate,0.17,1.85,-0.27,0.759,1,100.0,,0.07
+no_rs_gate,-0.25,-2.64,-2.64,-0.563,5,0.0,0.0,0.21
+costs_x2,0.0,0.0,0.0,,0,,,0.0
+relaxed_costs_x2,-0.26,-2.75,-6.17,-0.165,48,22.92,0.825,2.48
+no_rr_gate,0.09,1.03,-4.79,0.092,31,25.81,1.121,1.67
+reclaim_vah,0.0,0.0,0.0,,0,,,0.0
+poc_upper_third,0.0,0.0,0.0,,0,,,0.0

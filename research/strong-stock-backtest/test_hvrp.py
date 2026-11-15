@@ -1,0 +1,187 @@
+"""Self-checks for the pure signal/exit logic. Run: see README "Reproduce"."""
+
+import numpy as np
+import pytest
+from hvrp import Params, pivot_lows, scan_stock, simulate_exits, volume_profile
+
+
+def test_pivot_lows_are_causal():
+    # A pivot at i depends only on bars i-k..i+k, so truncating the series at t
+    # must not change any pivot confirmed by t (i + k <= t).
+    rng = np.random.default_rng(0)
+    lo = 100 + np.cumsum(rng.normal(0, 1, 400))
+    full = pivot_lows(lo)
+    for t in range(10, 400):
+        trunc = pivot_lows(lo[: t + 1])
+        assert np.array_equal(trunc[: t - 3 + 1], full[: t - 3 + 1])
+
+
+def test_pivot_low_needs_k_bars_after():
+    lo = np.array([5, 4, 3, 1, 3, 4, 5, 6.0])
+    assert pivot_lows(lo).tolist() == [False, False, False, True, False, False, False, False]
+    assert not pivot_lows(lo[:6]).any()
+
+
+def test_pivot_low_ignores_bars_beyond_k():
+    # bar i+k+1 is lower, but a pivot at i is decided by i+1..i+k only
+    assert pivot_lows(np.array([5, 4, 3, 1, 3, 4, 5, 0.5]))[3]
+
+
+def test_volume_profile_conserves_volume_and_finds_poc():
+    hi = np.array([10, 11, 12, 12, 12, 13.0])
+    lo = np.array([9, 10, 11, 11, 11, 12.0])
+    cl = np.array([10, 11, 12, 12, 12, 13.0])
+    vol = np.array([100, 100, 1000, 1000, 1000, 100.0])
+    p = volume_profile(hi, lo, cl, vol, bins=8)
+    assert abs(p["vol"].sum() - vol.sum()) < 1e-6
+    assert 11 <= p["poc"] <= 12
+    assert p["val"] <= p["poc"] <= p["vah"]
+    inside = p["vol"][(p["centers"] >= p["val"]) & (p["centers"] <= p["vah"])].sum()
+    assert inside >= 0.7 * vol.sum() - 1e-6
+
+
+def test_volume_profile_zero_range_bar_goes_to_close_bin():
+    p = volume_profile(
+        np.array([10, 12.0]), np.array([10, 10.0]), np.array([10, 11.0]), np.array([500, 10.0]), 4
+    )
+    assert abs(p["vol"].sum() - 510) < 1e-6
+    assert p["vol"][0] >= 500
+
+
+def _bars(rows):
+    a = np.array(rows, float)
+    return a[:, 0], a[:, 1], a[:, 2], a[:, 3]
+
+
+def _exits(rows, val=96.0):
+    op, hi, lo, cl = _bars(rows)
+    return simulate_exits(op, hi, lo, cl, np.zeros(len(rows), bool), 0, 95, 110, 120, val)
+
+
+def test_gap_through_stop_fills_at_open():
+    assert _exits([[100, 101, 99, 100], [90, 91, 88, 89]]) == [(1, 1.0, 90.0, "stop")]
+
+
+def test_same_bar_stop_and_target_stop_wins():
+    assert _exits([[100, 101, 99, 100], [100, 115, 94, 100]]) == [(1, 1.0, 95.0, "stop")]
+
+
+def test_scaled_targets_then_runner_stopped():
+    ex = _exits(
+        [[100, 101, 99, 100], [101, 111, 100, 109], [109, 121, 108, 118], [118, 118, 90, 92]]
+    )
+    assert ex[0] == (1, 0.4, 110.0, "tp1")
+    assert ex[1] == (2, 0.4, 120.0, "tp2")
+    assert ex[2][0] == 3 and abs(ex[2][1] - 0.2) < 1e-9 and ex[2][2] == 95.0
+
+
+def test_invalidation_two_closes_below_val_exits_next_open():
+    ex = _exits(
+        [[100, 101, 99, 100], [99, 100, 97, 97.5], [97, 98, 96.5, 97], [97.2, 99, 96, 98]],
+        val=98.0,
+    )
+    assert ex == [(3, 1.0, 97.2, "invalidation")]
+
+
+def _textbook():
+    # base, swing low, 35% advance with volume high in the range, quiet pullback, POC reclaim
+    n_base, n_adv = 40, 30
+    c = [100.0] * (n_base - 6) + [99, 98, 97, 96, 95, 96]
+    c += list(np.linspace(96, 130, n_adv))
+    c += list(np.linspace(129, 116, 10))
+    c += [122, 126, 129, 130, 131, 132, 133, 134, 135, 136]  # reclaims POC (~128) in 3 bars
+    cl = np.array(c)
+    op = np.r_[cl[0], cl[:-1]]
+    hi = np.maximum(op, cl) * 1.005
+    lo = np.minimum(op, cl) * 0.995
+    vol = np.full(len(cl), 1e6)
+    vol[n_base + 18 : n_base + n_adv] = 5e6
+    vol[n_base + n_adv : n_base + n_adv + 12] = 3e5
+    return op, hi, lo, cl, vol
+
+
+def test_scan_finds_textbook_setup_without_future_bars():
+    op, hi, lo, cl, vol = _textbook()
+    n = len(cl)
+    p = Params(min_bars=0, rr_min=0.0)
+    cands = scan_stock(op, hi, lo, cl, vol, np.full(n, 100.0), np.ones(n, bool), p)
+    assert cands, "expected a reclaim signal"
+    sig = cands[0]
+    t = sig["t"]
+    cut = scan_stock(
+        op[: t + 2],
+        hi[: t + 2],
+        lo[: t + 2],
+        cl[: t + 2],
+        vol[: t + 2],
+        np.full(t + 2, 100.0),
+        np.ones(t + 2, bool),
+        p,
+    )
+    assert cut and cut[0]["t"] == t and abs(cut[0]["stop"] - sig["stop"]) < 1e-9
+    assert sig["entry"] == op[t + 1] and sig["stop"] < sig["entry"] < sig["tp1"]
+
+
+def test_no_signal_when_close_never_crosses_back_above_level():
+    # pullback depth comes from one long lower wick; closes never leave the POC, so no reclaim
+    op, hi, lo, cl, vol = _textbook()
+    pb = slice(70, 90)
+    cl[pb] = 129.0
+    op[pb] = 129.0
+    hi[pb] = 129.5
+    lo[pb] = 128.5
+    lo[72] = 116.0
+    n = len(cl)
+    p = Params(min_bars=0, rr_min=0.0)
+    assert scan_stock(op, hi, lo, cl, vol, np.full(n, 100.0), np.ones(n, bool), p) == []
+
+
+def test_time_stop_exits_next_open_when_tp1_never_hit():
+    assert _exits([[100, 101, 99, 100]] * 23) == [(21, 1.0, 100.0, "time")]
+
+
+def test_position_alive_on_last_bar_is_open_at_end():
+    assert _exits([[100, 101, 99, 100]] * 3) == [(2, 1.0, 100.0, "open_at_end")]
+
+
+def test_target_gap_fills_at_open():
+    assert _exits([[100, 101, 99, 100], [112, 113, 111, 112]])[0] == (1, 0.4, 112.0, "tp1")
+
+
+def test_runner_trails_confirmed_swing_low_after_tp2():
+    rows = [[100, 101, 99, 100], [101, 121, 100, 118], [118, 119, 108, 110], [110, 111, 105, 108],
+            [108, 112, 107, 111], [111, 113, 109, 112], [112, 114, 110, 113], [113, 114, 111, 112],
+            [112, 112, 100, 101]]  # fmt: skip
+    op, hi, lo, cl = _bars(rows)
+    piv = np.zeros(len(rows), bool)
+    piv[3] = True  # usable from bar 3 + k + 1 = 7
+    ex = simulate_exits(op, hi, lo, cl, piv, 0, 95, 110, 120, 96.0)
+    assert [x[3] for x in ex] == ["tp1", "tp2", "trail"]
+    assert ex[-1][0] == 8 and ex[-1][2] == 105.0 and abs(ex[-1][1] - 0.2) < 1e-9
+
+
+GATES = {
+    "poc_upper": {"poc_pos": 0.99},
+    "advance_size": {"adv_min": 0.5},
+    "retracement_band": {"retr": (0.1, 0.2)},
+    "volume_contraction": {"contraction": 0.01},
+    "gap_guard": {"gap_guard": 0.9},
+    "reward_risk": {"rr_min": 100.0},
+    "stop_below_entry": {"atr_buf": -100.0},
+    "val_defended": {"max_below": 0},
+}
+
+
+@pytest.mark.parametrize("gate", GATES)
+def test_each_gate_alone_rejects_the_textbook_setup(gate):
+    op, hi, lo, cl, vol = _textbook()
+    n = len(cl)
+    p = Params(**{"min_bars": 0, "rr_min": 0.0, **GATES[gate]})
+    assert scan_stock(op, hi, lo, cl, vol, np.full(n, 100.0), np.ones(n, bool), p) == []
+
+
+def test_ineligible_bar_cannot_signal():
+    op, hi, lo, cl, vol = _textbook()
+    n = len(cl)
+    p = Params(min_bars=0, rr_min=0.0)
+    assert scan_stock(op, hi, lo, cl, vol, np.full(n, 100.0), np.zeros(n, bool), p) == []

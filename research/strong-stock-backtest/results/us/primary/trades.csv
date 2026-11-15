@@ -1,0 +1,2 @@
+ticker,sector,signal_date,entry_date,exit_date,entry_fill,qty,pnl,exit_reason,legs
+DHR,Healthcare,2026-09-14,2026-09-15,,203.2893,9106.0,225044.3,open_mark,2026-09-22:tp1:3642@220.48
