@@ -290,25 +290,45 @@ def scan_stock(op, hi, lo, cl, vol, bench, ok, p, funnel=None):
     return out
 
 
-def strong_start_trade(op, lo, cl, hb, t, wait=10, horizon=None, strict=False):
+def strong_start_trade(
+    op,
+    lo,
+    cl,
+    hb,
+    t,
+    wait=10,
+    horizon=None,
+    strict=False,
+    stop_mode="entry_bar",
+    atr=None,
+    or_bars=1,
+):
     """Strong-start entry within `wait` sessions after a watchlist listing on day t.
 
-    hb[b] is day b's hourly bars as rows (open, high, low, close), or None. Day b qualifies
-    when it opens at or above the prior close and its first hour closes above its open.
-    Entry: the first later hourly bar whose high breaks the first-hour high, filled at
-    max(first-hour high, that bar's open). Stop: that entry bar's low, live from the next
-    bar (gaps fill at the open). Exit: stop, else the close of day b + horizon, else the
-    last close ("open_at_end"). Returns None when no entry triggers.
+    hb[b] is day b's intraday bars as rows (open, high, low, close), or None. The opening
+    range is the first `or_bars` bars (1 hourly bar, or 4 fifteen-minute bars = first hour).
+    Day b qualifies when it opens at or above the prior close and the opening range closes
+    above the open. Entry: the first later bar whose high breaks the opening-range high,
+    filled at max(that high, the bar's open). Exit: stop (live from the bar after entry;
+    gaps fill at the open), else the close of day b + horizon, else the last close
+    ("open_at_end"). Returns None when no entry triggers.
 
-    strict adds: open within [prior close, +3%]; open in the bottom 25% of the first-hour
-    range; first-hour close in its top 30% and >= 0.5% above the prior close; the break
-    must come by the fourth hourly bar (12:15 on NSE).
+    stop_mode: "entry_bar" (entry bar's low), "session_low" (lowest low from the open
+    through the entry bar), "prior_day_low", or "atr" (entry - atr[b - 1]). For the wider
+    stops, an entry bar whose low reaches the stop counts as stopped in that bar.
+
+    strict adds: open within [prior close, +3%]; open in the bottom 25% of the opening range;
+    range close in its top 30% and >= 0.5% above the prior close; the break must come by
+    the 12:15 bar on NSE (bar index 3 * or_bars).
     """
     for b in range(t + 1, min(t + wait + 1, len(cl))):
         h = hb[b]
-        if h is None or len(h) < 2 or h[0, 0] < cl[b - 1] or h[0, 3] <= h[0, 0]:
+        n = or_bars
+        if h is None or len(h) <= n:
             continue
-        o1, h1, l1, c1 = h[0]
+        o1, h1, l1, c1 = h[0, 0], h[:n, 1].max(), h[:n, 2].min(), h[n - 1, 3]
+        if o1 < cl[b - 1] or c1 <= o1:
+            continue
         rng = h1 - l1
         if strict and not (
             o1 <= cl[b - 1] * 1.03
@@ -318,13 +338,22 @@ def strong_start_trade(op, lo, cl, hb, t, wait=10, horizon=None, strict=False):
             and c1 >= cl[b - 1] * 1.005
         ):
             continue
-        trig = h1
-        last = min(len(h), 4) if strict else len(h)
-        k = next((k for k in range(1, last) if h[k, 1] > trig), None)
+        last = min(len(h), 3 * n + 1) if strict else len(h)
+        k = next((k for k in range(n, last) if h[k, 1] > h1), None)
         if k is None:
             continue
-        entry, stop = max(trig, h[k, 0]), h[k, 2]
+        entry = max(h1, h[k, 0])
+        stop = {
+            "entry_bar": h[k, 2],
+            "session_low": h[: k + 1, 2].min(),
+            "prior_day_low": lo[b - 1],
+            "atr": entry - (atr[b - 1] if atr is not None else np.nan),
+        }[stop_mode]
+        if not stop < entry:
+            continue
         out = {"e": b, "entry": entry, "stop": stop}
+        if stop_mode != "entry_bar" and h[k, 2] <= stop:
+            return {**out, "x": b, "exit": stop, "reason": "stop"}
         for o, _, low, _ in h[k + 1 :]:
             if o <= stop or low <= stop:
                 return {**out, "x": b, "exit": min(o, stop), "reason": "stop"}

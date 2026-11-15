@@ -335,3 +335,68 @@ def test_strict_rejects_late_breakout():
     rows = [STRICT_OK[0], flat, flat, flat, [101.3, 102, 101.2, 101.9]]  # breaks in bar 4
     assert _sss(rows) is None
     assert _sss([STRICT_OK[0], flat, flat, [101.3, 102, 101.2, 101.9]])["entry"] == 101.4
+
+
+# wider stops on the loose entry: session low at entry, prior-day low, entry - 1 x ATR(prior day)
+def _wide(mode, hourly_day, daily_rest, atr_prev=2.0):
+    daily = np.array([[100, 98.5, 100], [100.5, 99, 101], *daily_rest], float)
+    hb = [None, np.array(hourly_day, float)] + [None] * len(daily_rest)
+    atr = np.full(len(daily), atr_prev)
+    return strong_start_trade(
+        daily[:, 0], daily[:, 1], daily[:, 2], hb, 0, 10, None, False, mode, atr
+    )
+
+
+WIDE_DAY = [[100.5, 101.5, 100.0, 101], [101, 102, 100.8, 102]]  # session low 100.0
+
+
+def test_wide_stop_levels():
+    rest = [[102, 101, 102]]
+    assert _wide("entry_bar", WIDE_DAY, rest)["stop"] == 100.8
+    assert _wide("session_low", WIDE_DAY, rest)["stop"] == 100.0
+    assert _wide("prior_day_low", WIDE_DAY, rest)["stop"] == 98.5
+    assert _wide("atr", WIDE_DAY, rest)["stop"] == 101.5 - 2.0
+
+
+def test_wide_stop_survives_dip_that_hits_entry_bar_low():
+    rest = [[101, 100.2, 101.5], [101.5, 101, 104]]  # dips to 100.2 next day
+    assert _wide("entry_bar", WIDE_DAY, rest)["reason"] == "stop"
+    assert _wide("session_low", WIDE_DAY, rest)["reason"] == "open_at_end"
+
+
+def test_entry_bar_below_wider_stop_counts_as_stopped_in_that_bar():
+    day = [[100.5, 101.5, 100.0, 101], [101, 102, 98.0, 101.8]]  # entry bar low 98 < 98.5
+    tr = _wide("prior_day_low", day, [[102, 101, 102]])
+    assert (tr["x"], tr["exit"], tr["reason"]) == (1, 98.5, "stop")
+
+
+def test_fifteen_minute_opening_range_is_first_four_bars():
+    q = np.array(
+        [
+            [100.2, 100.6, 100.0, 100.5],
+            [100.5, 101.0, 100.4, 100.9],
+            [100.9, 101.2, 100.8, 101.1],
+            [101.1, 101.4, 101.0, 101.3],
+            [101.3, 101.3, 101.1, 101.2],
+            [101.2, 101.8, 101.15, 101.7],
+        ]
+    )
+    daily = np.array([[100, 99, 100], [100.2, 100, 101.7], [101.7, 101.5, 102]])
+    hb = [None, q, None]
+    tr = strong_start_trade(daily[:, 0], daily[:, 1], daily[:, 2], hb, 0, or_bars=4)
+    assert (tr["entry"], tr["stop"]) == (101.4, 101.15)  # breaks the 4-bar high in bar 6
+
+
+def test_fifteen_minute_opening_range_must_close_above_open_on_its_last_bar():
+    q = np.array(
+        [
+            [100.2, 100.9, 100.1, 100.8],  # first bar green
+            [100.8, 101.0, 100.0, 100.1],
+            [100.1, 100.3, 99.9, 100.0],
+            [100.0, 100.2, 99.8, 100.1],  # first hour closes below its 100.2 open
+            [100.1, 101.5, 100.0, 101.4],
+        ]
+    )
+    daily = np.array([[100, 99, 100], [100.2, 99.8, 101.4], [101.4, 101, 102]])
+    hb = [None, q, None]
+    assert strong_start_trade(daily[:, 0], daily[:, 1], daily[:, 2], hb, 0, or_bars=4) is None

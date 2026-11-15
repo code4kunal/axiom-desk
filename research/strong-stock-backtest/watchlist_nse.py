@@ -19,7 +19,7 @@ import sys
 import numpy as np
 import pandas as pd
 import run
-from hvrp import Params, dema, pivot_lows, strong_start_trade, volume_profile
+from hvrp import Params, atr14, dema, pivot_lows, strong_start_trade, volume_profile
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 W0, W1 = map(pd.Timestamp, ARGS or ["2021-01-01", "2025-12-31"])
@@ -43,6 +43,8 @@ def main():
     P = run.prepare("india")
     p = Params()
     H = pd.read_pickle(run.DATA / "cache" / "india_1h.pkl") if SAME else None
+    q15 = run.DATA / "cache" / "india_15m.pkl"
+    Q = pd.read_pickle(q15) if SAME and q15.exists() else None
     print(f"window {W0.date()}..{W1.date()}  profile {'1h' if HOURLY else 'daily'}  rules {RULES}")
     days = P["c"].index[(P["c"].index >= W0) & (P["c"].index <= W1)]
     setups, daily = {}, []  # (tk, s, j) -> info; daily rows for watchlist size
@@ -67,6 +69,12 @@ def main():
             hp = pd.DataFrame({f: H[f][tk] for f in ohlc}).dropna()
             byday = {d: g.to_numpy(float) for d, g in hp.groupby(hp.index.normalize())}
             hb = [byday.get(d) for d in dates]
+            hb15 = [None] * len(dates)
+            if Q is not None and tk in Q["Close"]:
+                qp = pd.DataFrame({f: Q[f][tk] for f in ohlc}).dropna()
+                qd = {d: g.to_numpy(float) for d, g in qp.groupby(qp.index.normalize())}
+                hb15 = [qd.get(d) for d in dates]
+            atr = atr14(hi, lo, cl)
         for t in range(p.min_bars, len(cl)):
             if not (W0 <= dates[t] <= W1) or not ok[t]:
                 continue
@@ -136,15 +144,24 @@ def main():
                             st[key] = {
                                 hz: _ss(op, lo, cl, hb, t, hz, dates, strict) for hz in HORIZONS
                             }
+                        for mode in STOP_MODES:
+                            for key, bars, n in (("ss1h", hb, 1), ("ss15", hb15, 4)):
+                                st[f"{key}_{mode}"] = {
+                                    hz: _ss(op, lo, cl, bars, t, hz, dates, False, mode, atr, n)
+                                    for hz in HORIZONS
+                                }
     _report(setups, pd.DataFrame(daily), days)
 
 
 HORIZONS = (None, 5, 10, 20)  # None: stop only, marked at the last close if never stopped
 
 
-def _ss(op, lo, cl, hb, t, horizon, dates, strict=False):
-    """Strong-start entry within 10 sessions of listing; stop = entry hourly bar's low."""
-    tr = strong_start_trade(op, lo, cl, hb, t, 10, horizon, strict)
+STOP_MODES = ("entry_bar", "session_low", "prior_day_low", "atr")
+
+
+def _ss(op, lo, cl, hb, t, horizon, dates, strict=False, mode="entry_bar", atr=None, n=1):
+    """Strong-start entry within 10 sessions of listing (see hvrp.strong_start_trade)."""
+    tr = strong_start_trade(op, lo, cl, hb, t, 10, horizon, strict, mode, atr, n)
     if tr is None:
         return None
     risk = tr["entry"] - tr["stop"]
@@ -219,6 +236,9 @@ def _report(setups, daily, days):
             "STRONG START (1h, strict): open 0-3% over prior close and near the first-hour low, "
             "first hour closes in its top 30% and >= +0.5%, break by the 12:15 bar",
         )
+        for mode in STOP_MODES:
+            for key, what in (("ss1h", "1h entry"), ("ss15", "15m entry, first-hour range")):
+                _perf_ss(listed, f"{key}_{mode}", f"STRONG START ({what}, loose), stop={mode}")
 
 
 def _perf_ss(listed, key, title):
