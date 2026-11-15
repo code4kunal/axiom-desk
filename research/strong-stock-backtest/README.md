@@ -13,11 +13,41 @@ Research only. Nothing here is investment advice.
 - **Event level:** every fillable setup counted as an equal-weight trade, with no capacity limit. India: 392 closed events, 26.3% win rate, mean net +0.71% per trade, **mean excess vs NIFTYBEES over the same holding window −0.90%**. US: 121 closed events, mean excess vs SPY −2.27%. Setups still open on the last session are left out (India 5, US 3). The setup does not beat holding the index over the same days.
 - **Portfolio exposure is 0–2.5%.** With the PDF's sizing (0.5% risk per trade, max 8 positions) and so few signals, the strategy sits in cash ~97%+ of the time. That alone rules out competing with buy-and-hold, whatever the per-trade edge.
 
+## Nifty 50, 2021-01-01 → 2024-12-31 (follow-up check)
+
+`python run.py nifty50` → `results/nifty50/`. Same rules and costs. Only the 50 current Nifty 50 stocks can trade. RS rank and sector rank still use the whole Nifty 500 cross-section. Price data is cut at 2024-12-31, so no exit can use a later bar. Benchmark: NIFTYBEES, total return.
+
+| | Primary | Relaxed | NIFTYBEES B&H |
+|---|---|---|---|
+| Closed trades | 0 | 3 (BEL, SBIN, NTPC; all stopped out) | – |
+| Total return / CAGR | 0.00% / 0.00% | −1.26% / −0.32% | 76.82% / 15.33% |
+| Max DD | 0.00% | −1.26% | −16.11% |
+| Exposure | 0% | 0.19% | 100% |
+
+**Why so little happens: the pattern itself is rare.** Over 2014–2024, the 50 stocks produced 1,919 advances of 20% or more. 34 of them passed every pattern rule and could be filled. Only **18 had an entry inside 2021–2024**, about one every 2.7 months across the whole index. As equal-weight events, those 18 had a 27.8% win rate, mean net +0.24%, and PF 1.07. Over the same holding days they trailed NIFTYBEES by −1.63% on average. 18 events is too few to say anything either way.
+
+**Hand audit against raw yfinance bars (no code bug found):**
+
+| Trade | Check | Result |
+|---|---|---|
+| BEL signal 2021-10-26 | SL 54.12 → SH 73.83 (+36%). POC 68.51 sits at 73% of the range. The close crossed POC (67.10 → 68.73). Pullback low 64.58 gives retracement (73.83−64.58)/19.71 = 0.47. Stop = 64.58 − 0.25×ATR = 63.92. TP1 = SH = 73.83 | matches the rules |
+| BEL exit 2021-10-29 | Low 61.15 ≤ stop 63.92, open 65.93 above the stop → filled at the stop (63.84 after slippage). High 72.95 < TP1 | correct |
+| SBIN exit 2023-01-27 | 01-25 low 567.40 stayed just above the stop (567.34). On 01-27 the open 568.00 was above the stop and the low 532.25 below it → stop fill | correct |
+| NTPC 2024-05-27 / 06-04 | High 380.50 ≥ TP1 380.40 → 40% sold at TP1. 06-04 (election-result day) low 313.95 < stop → remainder stopped | correct |
+
+**The likeliest "mistake" is in the rules as interpreted, not in the code:**
+1. **TP1 = nearest HVN above entry.** The entry sits next to the POC, and the next volume node above is often only a few ticks away. In 9 of the 18 setups the planned TP1 is less than 0.6R (12 are below 1R) (ASIANPAINT 0.01R, SBILIFE 0.17R). So 40% of the position is sold for almost nothing, while losers take the full stop. This is also why the R:R ≥ 1.5 gate removes most signals.
+2. **Sizing.** At 0.5% risk per trade, with at most 8 positions and about 4–5 signals a year, the book is 99%+ cash. Portfolio CAGR cannot get near the index whatever the per-trade edge. That is the PDF's sizing taken literally.
+3. **Volume contraction ≤ 0.8×** removes 64% of the setups still alive at that stage (108 → 39).
+
+None of these were changed here. Changing them after seeing results would be tuning on the same data.
+
 ## Data used
 
 | Item | Source | Notes |
 |---|---|---|
 | Daily OHLCV, 2014-01-01 → 2026-11-13 | yfinance 1.8.0 (`auto_adjust=False`) | `Open/High/Low/Close/Volume` are split-adjusted and not dividend-adjusted. Checked on NVDA 10:1 (2024-06-10) and RELIANCE 1:1 bonus (2024-10-28). Signals and fills use these prices. |
+| Nifty 50 list | `data/nifty50.csv`: NSE list downloaded 2026-11-15 (archives.nseindia.com) | Current constituents only. |
 | India universe | `data/nifty500.csv`: NSE Nifty 500 list downloaded 2026-11-15 (archives.nseindia.com) | **Current** constituents only, with NSE "Industry" as sector (21 groups). 495/496 symbols returned data. |
 | US universe | `data/sp500_history.csv`: point-in-time S&P 500 membership from github.com/fja05680/sp500 (trimmed to 2013+) | 784 tickers were members at some point. **Only 477 have yfinance data; 67.87% of member-days have a price.** |
 | US sectors | `data/us_sectors.csv` from yfinance `.info` (current sector) | 168/784 `Unknown` (mostly delisted). Those stocks can never pass the sector gate. |
@@ -201,6 +231,7 @@ The US ledger is in `results/us/variants.csv`. Its best row is `no_sector_gate` 
 - **Bad-print filter** uses a centred median, so it looks 2 bars ahead to decide only whether a print is bad. 9 bars were affected in total.
 - **Relaxed config chosen after seeing the primary result.** It was chosen on counts, not returns, but it is not a clean pre-registration. Treat its numbers as exploratory.
 - **Open positions at the end** are marked at the last close in equity and left out of trade and event stats. US primary's only trade and 2 US relaxed trades are in that state.
+- **Nifty 50 run uses today's Nifty 50.** Stocks that were added during 2021–2024 are in the sample for the whole period, and dropped ones are missing (survivorship). No point-in-time Nifty 50 list was used.
 - **Small samples.** The best-looking cells have n ≤ 16. Treat them as noise.
 - **Capacity/impact model** is a generic square-root model with k=0.5, not calibrated to NSE/US order books.
 
@@ -228,6 +259,7 @@ The US ledger is in `results/us/variants.csv`. Its best row is `no_sector_gate` 
 cd research/strong-stock-backtest
 uv run --with-requirements requirements.txt pytest -q -p no:cacheprovider
 uv run --with-requirements requirements.txt python run.py india us
+uv run --with-requirements requirements.txt python run.py nifty50
 ```
 
 The first run downloads about 190 MB into `data/cache/` (git-ignored). Later runs read the cache. Prices are re-downloaded on a fresh clone, so numbers can drift as Yahoo revises history. Versions used: Python 3.12.13, yfinance 1.8.0, pandas 3.1.1, numpy 2.5.4, matplotlib 3.11.2.

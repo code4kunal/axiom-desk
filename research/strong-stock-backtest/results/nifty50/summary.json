@@ -1,0 +1,618 @@
+{
+  "coverage": {
+    "tickers_requested": 50,
+    "tickers_with_data": 50,
+    "bad_prints_removed": 6
+  },
+  "setup_funnel_primary": {
+    "1_advance_20pct": 1919,
+    "2_poc_upper": 639,
+    "3_reclaim_cross": 214,
+    "4_retracement_band": 112,
+    "5_val_defended": 108,
+    "6_volume_contraction": 39,
+    "7_fillable_open": 34,
+    "8_reward_risk": 4,
+    "9_entry_after_bt_start": 3,
+    "10_rs_top30pct": 2,
+    "11_sector_top3": 0,
+    "12_regime_index_above_sma200": 0
+  },
+  "sector_top3_by_month": {
+    "2015-01-30": [
+      "Power",
+      "Construction Materials",
+      "Fast Moving Consumer Goods"
+    ],
+    "2015-03-31": [
+      "Capital Goods",
+      "Financial Services",
+      "Automobile and Auto Components"
+    ],
+    "2015-04-30": [
+      "Financial Services",
+      "Healthcare",
+      "Automobile and Auto Components"
+    ],
+    "2015-05-29": [
+      "Healthcare",
+      "Financial Services",
+      "Oil Gas & Consumable Fuels"
+    ],
+    "2015-06-30": [
+      "Healthcare",
+      "Fast Moving Consumer Goods",
+      "Financial Services"
+    ],
+    "2015-07-31": [
+      "Healthcare",
+      "Automobile and Auto Components",
+      "Fast Moving Consumer Goods"
+    ],
+    "2015-08-31": [
+      "Automobile and Auto Components",
+      "Healthcare",
+      "Capital Goods"
+    ],
+    "2015-09-30": [
+      "Automobile and Auto Components",
+      "Healthcare",
+      "Financial Services"
+    ],
+    "2015-10-30": [
+      "Financial Services",
+      "Healthcare",
+      "Power"
+    ],
+    "2015-11-30": [
+      "Financial Services",
+      "Oil Gas & Consumable Fuels",
+      "Healthcare"
+    ],
+    "2015-12-31": [
+      "Fast Moving Consumer Goods",
+      "Construction Materials",
+      "Healthcare"
+    ],
+    "2016-01-29": [
+      "Healthcare",
+      "Fast Moving Consumer Goods",
+      "Information Technology"
+    ],
+    "2016-02-29": [
+      "Automobile and Auto Components",
+      "Healthcare",
+      "Metals & Mining"
+    ],
+    "2016-03-31": [
+      "Automobile and Auto Components",
+      "Financial Services",
+      "Construction Materials"
+    ],
+    "2016-04-29": [
+      "Financial Services",
+      "Construction Materials",
+      "Healthcare"
+    ],
+    "2016-05-31": [
+      "Construction Materials",
+      "Consumer Durables",
+      "Healthcare"
+    ],
+    "2016-06-30": [
+      "Financial Services",
+      "Construction Materials",
+      "Oil Gas & Consumable Fuels"
+    ],
+    "2016-07-29": [
+      "Financial Services",
+      "Oil Gas & Consumable Fuels",
+      "Healthcare"
+    ],
+    "2016-08-31": [
+      "Financial Services",
+      "Oil Gas & Consumable Fuels",
+      "Capital Goods"
+    ],
+    "2016-09-30": [
+      "Financial Services",
+      "Oil Gas & Consumable Fuels",
+      "Healthcare"
+    ],
+    "2016-10-28": [
+      "Financial Services",
+      "Oil Gas & Consumable Fuels",
+      "Automobile and Auto Components"
+    ],
+    "2016-11-30": [
+      "Oil Gas & Consumable Fuels",
+      "Financial Services",
+      "Automobile and Auto Components"
+    ],
+    "2016-12-30": [
+      "Information Technology",
+      "Oil Gas & Consumable Fuels",
+      "Capital Goods"
+    ],
+    "2017-01-31": [
+      "Construction Materials",
+      "Oil Gas & Consumable Fuels",
+      "Financial Services"
+    ],
+    "2017-02-28": [
+      "Financial Services",
+      "Consumer Durables",
+      "Information Technology"
+    ],
+    "2017-03-31": [
+      "Financial Services",
+      "Automobile and Auto Components",
+      "Healthcare"
+    ],
+    "2017-04-28": [
+      "Financial Services",
+      "Automobile and Auto Components",
+      "Consumer Durables"
+    ],
+    "2017-05-31": [
+      "Automobile and Auto Components",
+      "Financial Services",
+      "Healthcare"
+    ],
+    "2017-06-30": [
+      "Financial Services",
+      "Metals & Mining",
+      "Healthcare"
+    ],
+    "2017-07-31": [
+      "Capital Goods",
+      "Financial Services",
+      "Metals & Mining"
+    ],
+    "2017-08-31": [
+      "Financial Services",
+      "Capital Goods",
+      "Fast Moving Consumer Goods"
+    ],
+    "2017-09-29": [
+      "Capital Goods",
+      "Chemicals",
+      "Oil Gas & Consumable Fuels"
+    ],
+    "2017-10-31": [
+      "Fast Moving Consumer Goods",
+      "Healthcare",
+      "Oil Gas & Consumable Fuels"
+    ],
+    "2017-11-30": [
+      "Construction",
+      "Chemicals",
+      "Healthcare"
+    ],
+    "2017-12-29": [
+      "Metals & Mining",
+      "Healthcare",
+      "Automobile and Auto Components"
+    ],
+    "2018-01-31": [
+      "Chemicals",
+      "Capital Goods",
+      "Information Technology"
+    ],
+    "2018-02-28": [
+      "Information Technology",
+      "Chemicals",
+      "Financial Services"
+    ],
+    "2018-03-28": [
+      "Financial Services",
+      "Information Technology",
+      "Chemicals"
+    ],
+    "2018-04-30": [
+      "Financial Services",
+      "Fast Moving Consumer Goods",
+      "Automobile and Auto Components"
+    ],
+    "2018-05-31": [
+      "Financial Services",
+      "Information Technology",
+      "Fast Moving Consumer Goods"
+    ],
+    "2018-06-29": [
+      "Fast Moving Consumer Goods",
+      "Information Technology",
+      "Financial Services"
+    ],
+    "2018-07-31": [
+      "Financial Services",
+      "Automobile and Auto Components",
+      "Consumer Durables"
+    ],
+    "2018-08-31": [
+      "Metals & Mining",
+      "Healthcare",
+      "Capital Goods"
+    ],
+    "2018-09-28": [
+      "Metals & Mining",
+      "Healthcare",
+      "Automobile and Auto Components"
+    ],
+    "2018-10-31": [
+      "Healthcare",
+      "Automobile and Auto Components",
+      "Financial Services"
+    ],
+    "2018-11-30": [
+      "Financial Services",
+      "Fast Moving Consumer Goods",
+      "Healthcare"
+    ],
+    "2018-12-31": [
+      "Financial Services",
+      "Fast Moving Consumer Goods",
+      "Automobile and Auto Components"
+    ],
+    "2019-01-31": [
+      "Healthcare",
+      "Financial Services",
+      "Fast Moving Consumer Goods"
+    ],
+    "2019-02-28": [
+      "Consumer Durables",
+      "Automobile and Auto Components",
+      "Construction Materials"
+    ],
+    "2019-03-28": [
+      "Financial Services",
+      "Realty",
+      "Construction Materials"
+    ],
+    "2019-04-30": [
+      "Financial Services",
+      "Consumer Durables",
+      "Construction Materials"
+    ],
+    "2019-05-31": [
+      "Financial Services",
+      "Capital Goods",
+      "Chemicals"
+    ],
+    "2019-06-28": [
+      "Financial Services",
+      "Capital Goods",
+      "Power"
+    ],
+    "2019-07-31": [
+      "Financial Services",
+      "Fast Moving Consumer Goods",
+      "Healthcare"
+    ],
+    "2019-08-30": [
+      "Financial Services",
+      "Fast Moving Consumer Goods",
+      "Consumer Durables"
+    ],
+    "2019-09-30": [
+      "Financial Services",
+      "Fast Moving Consumer Goods",
+      "Consumer Durables"
+    ],
+    "2019-10-31": [
+      "Financial Services",
+      "Healthcare",
+      "Metals & Mining"
+    ],
+    "2019-11-29": [
+      "Financial Services",
+      "Healthcare",
+      "Fast Moving Consumer Goods"
+    ],
+    "2019-12-31": [
+      "Financial Services",
+      "Healthcare",
+      "Fast Moving Consumer Goods"
+    ],
+    "2020-01-31": [
+      "Healthcare",
+      "Financial Services",
+      "Consumer Durables"
+    ],
+    "2020-02-28": [
+      "Chemicals",
+      "Healthcare",
+      "Financial Services"
+    ],
+    "2020-03-31": [
+      "Healthcare",
+      "Financial Services",
+      "Construction Materials"
+    ],
+    "2020-04-30": [
+      "Chemicals",
+      "Healthcare",
+      "Financial Services"
+    ],
+    "2020-05-29": [
+      "Chemicals",
+      "Automobile and Auto Components",
+      "Construction Materials"
+    ],
+    "2020-06-30": [
+      "Fast Moving Consumer Goods",
+      "Financial Services",
+      "Construction Materials"
+    ],
+    "2020-07-31": [
+      "Healthcare",
+      "Information Technology",
+      "Consumer Durables"
+    ],
+    "2020-08-31": [
+      "Healthcare",
+      "Information Technology",
+      "Metals & Mining"
+    ],
+    "2020-09-30": [
+      "Information Technology",
+      "Healthcare",
+      "Consumer Durables"
+    ],
+    "2020-10-30": [
+      "Information Technology",
+      "Fast Moving Consumer Goods",
+      "Construction Materials"
+    ],
+    "2020-11-27": [
+      "Chemicals",
+      "Automobile and Auto Components",
+      "Construction Materials"
+    ],
+    "2020-12-31": [
+      "Oil Gas & Consumable Fuels",
+      "Healthcare",
+      "Fast Moving Consumer Goods"
+    ],
+    "2021-01-29": [
+      "Information Technology",
+      "Capital Goods",
+      "Oil Gas & Consumable Fuels"
+    ],
+    "2021-02-26": [
+      "Metals & Mining",
+      "Capital Goods",
+      "Financial Services"
+    ],
+    "2021-03-31": [
+      "Capital Goods",
+      "Information Technology",
+      "Metals & Mining"
+    ],
+    "2021-04-30": [
+      "Information Technology",
+      "Healthcare",
+      "Metals & Mining"
+    ],
+    "2021-05-31": [
+      "Information Technology",
+      "Power",
+      "Oil Gas & Consumable Fuels"
+    ],
+    "2021-06-30": [
+      "Chemicals",
+      "Fast Moving Consumer Goods",
+      "Information Technology"
+    ],
+    "2021-07-30": [
+      "Chemicals",
+      "Fast Moving Consumer Goods",
+      "Information Technology"
+    ],
+    "2021-08-31": [
+      "Chemicals",
+      "Capital Goods",
+      "Information Technology"
+    ],
+    "2021-09-30": [
+      "Information Technology",
+      "Capital Goods",
+      "Automobile and Auto Components"
+    ],
+    "2021-10-29": [
+      "Capital Goods",
+      "Financial Services",
+      "Metals & Mining"
+    ],
+    "2021-11-30": [
+      "Information Technology",
+      "Capital Goods",
+      "Financial Services"
+    ],
+    "2021-12-31": [
+      "Metals & Mining",
+      "Capital Goods",
+      "Healthcare"
+    ],
+    "2022-01-31": [
+      "Chemicals",
+      "Capital Goods",
+      "Metals & Mining"
+    ],
+    "2022-02-28": [
+      "Metals & Mining",
+      "Capital Goods",
+      "Power"
+    ],
+    "2022-03-31": [
+      "Chemicals",
+      "Metals & Mining",
+      "Information Technology"
+    ],
+    "2022-04-29": [
+      "Chemicals",
+      "Capital Goods",
+      "Consumer Services"
+    ],
+    "2022-05-31": [
+      "Capital Goods",
+      "Consumer Services",
+      "Financial Services"
+    ],
+    "2022-06-30": [
+      "Oil Gas & Consumable Fuels",
+      "Chemicals",
+      "Capital Goods"
+    ],
+    "2022-07-29": [
+      "Chemicals",
+      "Consumer Services",
+      "Capital Goods"
+    ],
+    "2022-08-30": [
+      "Capital Goods",
+      "Power",
+      "Chemicals"
+    ],
+    "2022-09-30": [
+      "Capital Goods",
+      "Chemicals",
+      "Consumer Services"
+    ],
+    "2022-10-31": [
+      "Capital Goods",
+      "Consumer Services",
+      "Automobile and Auto Components"
+    ],
+    "2022-11-30": [
+      "Automobile and Auto Components",
+      "Services",
+      "Financial Services"
+    ],
+    "2022-12-30": [
+      "Metals & Mining",
+      "Financial Services",
+      "Services"
+    ],
+    "2023-01-31": [
+      "Metals & Mining",
+      "Capital Goods",
+      "Services"
+    ],
+    "2023-02-28": [
+      "Capital Goods",
+      "Information Technology",
+      "Power"
+    ],
+    "2023-03-31": [
+      "Power",
+      "Capital Goods",
+      "Healthcare"
+    ],
+    "2023-04-28": [
+      "Power",
+      "Capital Goods",
+      "Consumer Services"
+    ],
+    "2023-05-31": [
+      "Capital Goods",
+      "Automobile and Auto Components",
+      "Information Technology"
+    ],
+    "2023-06-30": [
+      "Information Technology",
+      "Financial Services",
+      "Capital Goods"
+    ],
+    "2023-07-31": [
+      "Financial Services",
+      "Construction",
+      "Healthcare"
+    ],
+    "2023-08-31": [
+      "Capital Goods",
+      "Power",
+      "Chemicals"
+    ],
+    "2023-09-29": [
+      "Telecommunication",
+      "Financial Services",
+      "Metals & Mining"
+    ],
+    "2023-10-31": [
+      "Financial Services",
+      "Realty",
+      "Capital Goods"
+    ],
+    "2023-11-30": [
+      "Metals & Mining",
+      "Healthcare",
+      "Realty"
+    ],
+    "2023-12-29": [
+      "Oil Gas & Consumable Fuels",
+      "Information Technology",
+      "Metals & Mining"
+    ],
+    "2024-01-31": [
+      "Oil Gas & Consumable Fuels",
+      "Healthcare",
+      "Automobile and Auto Components"
+    ],
+    "2024-02-29": [
+      "Oil Gas & Consumable Fuels",
+      "Healthcare",
+      "Financial Services"
+    ],
+    "2024-03-28": [
+      "Capital Goods",
+      "Oil Gas & Consumable Fuels",
+      "Financial Services"
+    ],
+    "2024-04-30": [
+      "Capital Goods",
+      "Financial Services",
+      "Construction"
+    ],
+    "2024-05-31": [
+      "Realty",
+      "Power",
+      "Metals & Mining"
+    ],
+    "2024-06-28": [
+      "Chemicals",
+      "Realty",
+      "Consumer Durables"
+    ],
+    "2024-07-31": [
+      "Chemicals",
+      "Power",
+      "Healthcare"
+    ],
+    "2024-08-30": [
+      "Fast Moving Consumer Goods",
+      "Healthcare",
+      "Power"
+    ],
+    "2024-09-30": [
+      "Healthcare",
+      "Realty",
+      "Power"
+    ],
+    "2024-10-31": [
+      "Healthcare",
+      "Capital Goods",
+      "Metals & Mining"
+    ],
+    "2024-11-29": [
+      "Healthcare",
+      "Capital Goods",
+      "Chemicals"
+    ],
+    "2024-12-31": [
+      "Healthcare",
+      "Consumer Services",
+      "Capital Goods"
+    ]
+  }
+}

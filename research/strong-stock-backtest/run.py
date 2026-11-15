@@ -51,6 +51,10 @@ MARKETS = {
         bench="SPY", index="SPY", min_px=10.0, min_tv=20e6, slip=0.0005, fees=us_fees, ccy="USD"
     ),
 }
+# Nifty 50 names only, 2021-2024. RS and sector ranks still use the whole Nifty 500 cross-section.
+MARKETS["nifty50"] = dict(
+    MARKETS["india"], data="india", only="nifty50.csv", bt=("2021-01-01", "2024-12-31")
+)
 
 
 # ---------------------------------------------------------------- data
@@ -182,8 +186,9 @@ def clean(px):
 
 def prepare(market):
     cfg = MARKETS[market]
-    d = load(market)
-    px, n_bad = clean(d["px"])
+    d = load(cfg.get("data", market))
+    end = cfg.get("bt", (None, END))[1]
+    px, n_bad = clean({f: v.loc[:end] for f, v in d["px"].items()})  # no bar after the window
     tick = [t for t in d["tick"] if t in px["Close"].columns]
     o, h, low, c, v = (px[f][tick] for f in ("Open", "High", "Low", "Close", "Volume"))
     have = c.notna() & o.notna() & h.notna() & low.notna() & v.notna()
@@ -215,9 +220,15 @@ def prepare(market):
         sec_hist=sec_hist,
         bench=px["Adj Close"][cfg["bench"]].ffill(),
         mem=d["mem"],
-        tick=tick,
+        tick=[t for t in tick if t in only] if (only := _only(cfg)) else tick,
         n_bad=n_bad,
     )
+
+
+def _only(cfg):
+    if "only" not in cfg:
+        return None
+    return {s + ".NS" for s in pd.read_csv(DATA / cfg["only"])["Symbol"]}
 
 
 KEEP = ("entry", "stop", "tp1", "tp2", "val", "level", "sl", "sh", "retr", "pos_poc", "rr", "rs_pb")
@@ -288,7 +299,11 @@ def simulate(
             sel = sel[sel["sector_rank"] <= sector_n]
         if regime_gate:
             sel = sel[sel["regime_ok"]]
-    by_day = {d: g.sort_values("rs_rank", ascending=False) for d, g in sel.groupby("entry_date")}
+    by_day = (
+        {d: g.sort_values("rs_rank", ascending=False) for d, g in sel.groupby("entry_date")}
+        if len(sel)
+        else {}
+    )
     cash, eq_prev, open_, trades, traded = CAPITAL, CAPITAL, {}, [], 0.0
     curve, invested = [], []
 
@@ -530,8 +545,8 @@ def plot(market, eq, bench_eq, ccy, path):
 
 def coverage(market, P):
     cov = {
-        "tickers_requested": len(load(market)["tick"]),
-        "tickers_with_data": int(P["c"].notna().any().sum()),
+        "tickers_requested": len(_only(MARKETS[market]) or load(market)["tick"]),
+        "tickers_with_data": int(P["c"][P["tick"]].notna().any().sum()),
     }
     if P["mem"] is not None:
         mem = P["mem"].reindex(P["c"].index, method="ffill").fillna(False).astype(bool)
@@ -594,8 +609,10 @@ def full_report(market, P, cands, cfg, out, **kw):
 
 
 def main(markets):
+    global BT_START  # shortcut: per-market window via a module global; pass it down if reused
     for market in markets:
         cfg = MARKETS[market]
+        BT_START = cfg.get("bt", ("2016-01-01",))[0]
         out = OUT / market
         out.mkdir(parents=True, exist_ok=True)
         P = prepare(market)
