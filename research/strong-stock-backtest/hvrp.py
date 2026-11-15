@@ -288,3 +288,37 @@ def scan_stock(op, hi, lo, cl, vol, bench, ok, p, funnel=None):
             }
         )
     return out
+
+
+def strong_start_trade(op, lo, cl, hb, t, wait=10, horizon=None):
+    """Strong-start entry within `wait` sessions after a watchlist listing on day t.
+
+    hb[b] is day b's hourly bars as rows (open, high, low, close), or None. Day b qualifies
+    when it opens at or above the prior close and its first hour closes above its open.
+    Entry: the first later hourly bar whose high breaks the first-hour high, filled at
+    max(first-hour high, that bar's open). Stop: that entry bar's low, live from the next
+    bar (gaps fill at the open). Exit: stop, else the close of day b + horizon, else the
+    last close ("open_at_end"). Returns None when no entry triggers.
+    """
+    for b in range(t + 1, min(t + wait + 1, len(cl))):
+        h = hb[b]
+        if h is None or len(h) < 2 or h[0, 0] < cl[b - 1] or h[0, 3] <= h[0, 0]:
+            continue
+        trig = h[0, 1]
+        k = next((k for k in range(1, len(h)) if h[k, 1] > trig), None)
+        if k is None:
+            continue
+        entry, stop = max(trig, h[k, 0]), h[k, 2]
+        out = {"e": b, "entry": entry, "stop": stop}
+        for o, _, low, _ in h[k + 1 :]:
+            if o <= stop or low <= stop:
+                return {**out, "x": b, "exit": min(o, stop), "reason": "stop"}
+        if horizon == 0:
+            return {**out, "x": b, "exit": cl[b], "reason": "time"}
+        for d in range(b + 1, len(cl)):
+            if op[d] <= stop or lo[d] <= stop:
+                return {**out, "x": d, "exit": min(op[d], stop), "reason": "stop"}
+            if horizon is not None and d == b + horizon:
+                return {**out, "x": d, "exit": cl[d], "reason": "time"}
+        return {**out, "x": len(cl) - 1, "exit": cl[-1], "reason": "open_at_end"}
+    return None

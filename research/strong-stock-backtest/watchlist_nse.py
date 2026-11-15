@@ -19,7 +19,7 @@ import sys
 import numpy as np
 import pandas as pd
 import run
-from hvrp import Params, dema, pivot_lows, volume_profile
+from hvrp import Params, dema, pivot_lows, strong_start_trade, volume_profile
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 W0, W1 = map(pd.Timestamp, ARGS or ["2021-01-01", "2025-12-31"])
@@ -63,6 +63,10 @@ def main():
                 continue
             hh = {f: H[f][tk][hm].to_numpy(float) for f in ("High", "Low", "Close", "Volume")}
             hday = H["Close"].index[hm].normalize()
+            ohlc = ("Open", "High", "Low", "Close")
+            hp = pd.DataFrame({f: H[f][tk] for f in ohlc}).dropna()
+            byday = {d: g.to_numpy(float) for d, g in hp.groupby(hp.index.normalize())}
+            hb = [byday.get(d) for d in dates]
         for t in range(p.min_bars, len(cl)):
             if not (W0 <= dates[t] <= W1) or not ok[t]:
                 continue
@@ -127,7 +131,33 @@ def main():
                     st["trade"] = _trade(op, cl, dm, t, dates)
                     up = [b for b in range(t, min(t + 11, len(cl) - 1)) if cl[b] > dm[b]]
                     st["trade_up"] = _trade(op, cl, dm, up[0], dates) if up else None
+                    if SAME:
+                        st["ss"] = {hz: _ss(op, lo, cl, hb, t, hz, dates) for hz in HORIZONS}
     _report(setups, pd.DataFrame(daily), days)
+
+
+HORIZONS = (None, 5, 10, 20)  # None: stop only, marked at the last close if never stopped
+
+
+def _ss(op, lo, cl, hb, t, horizon, dates):
+    """Strong-start entry within 10 sessions of listing; stop = entry hourly bar's low."""
+    tr = strong_start_trade(op, lo, cl, hb, t, 10, horizon)
+    if tr is None:
+        return None
+    risk = tr["entry"] - tr["stop"]
+    return {
+        "signal_date": dates[t],
+        "entry_date": dates[tr["e"]],
+        "exit_date": dates[tr["x"]],
+        "sessions": tr["x"] - tr["e"],
+        "entry": tr["entry"],
+        "stop": tr["stop"],
+        "exit": tr["exit"],
+        "reason": tr["reason"],
+        "risk_pct": 100 * risk / tr["entry"],
+        "ret_pct": 100 * (tr["exit"] / tr["entry"] - 1),
+        "r_mult": (tr["exit"] - tr["entry"]) / risk if risk > 0 else np.nan,
+    }
 
 
 def _trade(op, cl, dm, t, dates):
@@ -178,6 +208,38 @@ def _report(setups, daily, days):
         pd.DataFrame(out).to_csv(run.OUT / f"watchlist_{col}{TAG}.csv", index=False)
         print(f"\n=== {title}")
         _perf(listed, col)
+    if SAME:
+        _perf_ss(listed)
+
+
+def _perf_ss(listed):
+    print("\n=== STRONG START (1h): green first hour, open >= prior close, buy the break of the")
+    print("    first-hour high; stop = entry bar low; no trail. Exit: stop, or close of day N.")
+    for hz in HORIZONS:
+        name = "stop only (open trades marked at the last close)" if hz is None else f"N={hz}"
+        out = [{"ticker": s["tk"], **s["ss"][hz]} for s in listed if s["ss"][hz] is not None]
+        tag = "stop_only" if hz is None else f"n{hz}"
+        pd.DataFrame(out).to_csv(run.OUT / f"watchlist_ss_{tag}{TAG}.csv", index=False)
+        print(f"\n-- {name}")
+        for label, f in (
+            ("cream watchlist", lambda s: True),
+            ("+ RS top 30%", lambda s: s["rs_top30"]),
+            ("+ RS + sector top 5", lambda s: s["rs_top30"] and s["sector_top5"]),
+        ):
+            tr = pd.DataFrame([s["ss"][hz] for s in listed if f(s) and s["ss"][hz] is not None])
+            if not len(tr):
+                print(f"  {label}: 0 trades")
+                continue
+            net = tr["ret_pct"] - 100 * RT_COST
+            pf = net[net > 0].sum() / -net[net <= 0].sum()
+            why = tr["reason"].value_counts(normalize=True).round(2).to_dict()
+            print(
+                f"  {label:22s} n={len(tr):4d} of {sum(map(f, listed))} listed  "
+                f"mean {net.mean():6.2f}%  median {net.median():6.2f}%  "
+                f"win {(net > 0).mean():.1%}  PF {pf:5.2f}  avg R {tr['r_mult'].mean():5.2f}  "
+                f"median risk {tr['risk_pct'].median():.2f}%  "
+                f"hold {tr['sessions'].median():.0f}  {why}"
+            )
 
 
 def _perf(listed, col):

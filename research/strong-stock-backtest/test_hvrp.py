@@ -9,6 +9,7 @@ from hvrp import (
     scan_stock,
     simulate_exits,
     simulate_exits_dema,
+    strong_start_trade,
     volume_profile,
 )
 
@@ -234,3 +235,60 @@ def test_dema_trail_gap_through_stop_fills_at_open():
     assert _dema_exits([[100, 102, 99, 101], [90, 91, 88, 89]], [99, 99]) == [
         (1, 1.0, 90.0, "stop")
     ]
+
+
+# strong start: day b opens >= prior close and its first hour closes above its open; buy
+# the first later hourly bar that breaks the first-hour high; stop = that entry bar's low
+# (live from the next bar). Exit: stop, or close of day b + horizon, else open at the end.
+def _ss(daily, hourly, t=0, wait=10, horizon=None):
+    a = np.array(daily, float)
+    hb = [None if h is None else np.array(h, float) for h in hourly]
+    return strong_start_trade(a[:, 0], a[:, 1], a[:, 2], hb, t, wait, horizon)
+
+
+SS_DAY = [[100.5, 101.5, 100, 101], [101, 102, 100.8, 102]]  # trigger 101.5, entry bar low 100.8
+
+
+def test_strong_start_gap_down_day_is_skipped():
+    hourly = [None, [[99, 103, 98, 102], [102, 104, 101, 103]]]
+    assert _ss([[100, 99, 100], [99, 98, 103]], hourly) is None
+
+
+def test_strong_start_fills_at_first_hour_high_stop_is_entry_bar_low():
+    daily = [[100, 99, 100], [100.5, 100, 102], [102, 101.5, 104], [104, 100, 100.5]]
+    tr = _ss(daily, [None, SS_DAY, None, None])
+    assert (tr["e"], tr["entry"], tr["stop"]) == (1, 101.5, 100.8)
+    assert (tr["x"], tr["exit"], tr["reason"]) == (3, 100.8, "stop")
+
+
+def test_strong_start_breakout_bar_gapping_above_trigger_fills_at_its_open():
+    daily = [[100, 99, 100], [100.5, 100, 103], [103, 102, 103]]
+    hourly = [None, [[100.5, 101.5, 100, 101], [102, 103, 101.8, 103]], None]
+    tr = _ss(daily, hourly)
+    assert (tr["entry"], tr["stop"], tr["reason"]) == (102.0, 101.8, "open_at_end")
+
+
+def test_strong_start_same_day_stop_after_entry():
+    daily = [[100, 99, 100], [100.5, 99, 99.5], [99, 98, 98]]
+    hourly = [None, [*SS_DAY, [101.5, 101.6, 99, 99.5]], None]
+    assert _ss(daily, hourly)["x"] == 1 and _ss(daily, hourly)["exit"] == 100.8
+
+
+def test_strong_start_later_gap_through_stop_fills_at_open():
+    daily = [[100, 99, 100], [100.5, 100, 102], [97, 96, 97]]
+    tr = _ss(daily, [None, SS_DAY, None])
+    assert (tr["x"], tr["exit"], tr["reason"]) == (2, 97.0, "stop")
+
+
+def test_strong_start_time_exit_at_close_of_horizon_day():
+    daily = [[100, 99, 100], [100.5, 100, 102], [102, 101, 105], [105, 104, 106], [106, 90, 91]]
+    tr = _ss(daily, [None, SS_DAY, None, None, None], horizon=2)
+    assert (tr["x"], tr["exit"], tr["reason"]) == (3, 106.0, "time")
+
+
+def test_strong_start_waits_only_within_window():
+    weak = [[100, 101, 99.5, 99.8], [99.8, 101.5, 99.6, 101.2]]  # red first hour, later break
+    daily = [[100, 99, 100]] * 4
+    hourly = [None, weak, weak, SS_DAY]
+    assert _ss(daily, hourly, wait=2) is None
+    assert _ss(daily, hourly, wait=3)["e"] == 3
