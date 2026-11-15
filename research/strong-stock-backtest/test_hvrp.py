@@ -2,7 +2,15 @@
 
 import numpy as np
 import pytest
-from hvrp import Params, pivot_lows, scan_stock, simulate_exits, volume_profile
+from hvrp import (
+    Params,
+    dema,
+    pivot_lows,
+    scan_stock,
+    simulate_exits,
+    simulate_exits_dema,
+    volume_profile,
+)
 
 
 def test_pivot_lows_are_causal():
@@ -185,3 +193,44 @@ def test_ineligible_bar_cannot_signal():
     n = len(cl)
     p = Params(min_bars=0, rr_min=0.0)
     assert scan_stock(op, hi, lo, cl, vol, np.full(n, 100.0), np.zeros(n, bool), p) == []
+
+
+def test_dema_matches_definition_and_is_causal():
+    x = 100 + np.cumsum(np.random.default_rng(1).normal(0, 1, 300))
+    a = 2 / 11
+    e1 = np.empty_like(x)
+    e1[0] = x[0]
+    for i in range(1, len(x)):
+        e1[i] = a * x[i] + (1 - a) * e1[i - 1]
+    e2 = np.empty_like(x)
+    e2[0] = e1[0]
+    for i in range(1, len(x)):
+        e2[i] = a * e1[i] + (1 - a) * e2[i - 1]
+    assert np.allclose(dema(x, 10), 2 * e1 - e2)
+    assert np.allclose(dema(x[:150], 10), dema(x, 10)[:150])
+
+
+def _dema_exits(rows, dm):
+    op, _, lo, cl = _bars(rows)
+    return simulate_exits_dema(op, lo, cl, 0, 95.0, np.array(dm, float))
+
+
+def test_dema_trail_exits_next_open_after_close_below():
+    rows = [[100, 102, 99, 101], [101, 106, 100, 105], [105, 106, 101, 102], [101.5, 103, 100, 102]]
+    assert _dema_exits(rows, [99, 101, 103, 103]) == [(3, 1.0, 101.5, "dema")]
+
+
+def test_dema_trail_initial_stop_still_wins():
+    rows = [[100, 102, 99, 101], [99, 100, 94, 96]]
+    assert _dema_exits(rows, [99, 99]) == [(1, 1.0, 95.0, "stop")]
+
+
+def test_dema_trail_open_at_end():
+    rows = [[100, 102, 99, 101], [101, 106, 100, 105]]
+    assert _dema_exits(rows, [99, 100]) == [(1, 1.0, 105.0, "open_at_end")]
+
+
+def test_dema_trail_gap_through_stop_fills_at_open():
+    assert _dema_exits([[100, 102, 99, 101], [90, 91, 88, 89]], [99, 99]) == [
+        (1, 1.0, 90.0, "stop")
+    ]

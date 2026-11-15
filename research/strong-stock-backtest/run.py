@@ -55,6 +55,8 @@ MARKETS = {
 MARKETS["nifty50"] = dict(
     MARKETS["india"], data="india", only="nifty50.csv", bt=("2021-01-01", "2024-12-31")
 )
+# Same, but no fixed target: hold until a close below the 10-day DEMA (exit next open) or the stop.
+MARKETS["nifty50_dema"] = dict(MARKETS["nifty50"], exit="dema")
 
 
 # ---------------------------------------------------------------- data
@@ -616,7 +618,8 @@ def main(markets):
         out = OUT / market
         out.mkdir(parents=True, exist_ok=True)
         P = prepare(market)
-        base = Params()
+        # the DEMA exit has no fixed target, so the TP1-based R:R gate does not apply
+        base = Params(exit="dema", rr_min=0.0) if cfg.get("exit") == "dema" else Params()
         funnel = {}
         cands = scan_all(P, base, funnel)
         no_rr = scan_all(P, replace(base, rr_min=0.0))

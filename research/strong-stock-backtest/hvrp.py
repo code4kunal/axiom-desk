@@ -30,6 +30,8 @@ class Params:
     cooldown: int = 20
     time_stop: int = 20
     min_bars: int = 252
+    exit: str = "hvrp"  # "hvrp": TP1/TP2/runner/VAL/time exits; "dema": stop + close below DEMA
+    dema_n: int = 10
 
 
 def pivot_lows(lo, k=3):
@@ -49,6 +51,32 @@ def atr14(hi, lo, cl):
     out = np.full(len(tr), np.nan)
     out[13:] = (c[14:] - c[:-14]) / 14
     return out
+
+
+def dema(x, n=10):
+    """Double EMA, 2*EMA - EMA(EMA), alpha 2/(n+1), seeded with the first value. Causal."""
+    a = 2 / (n + 1)
+    e1, e2 = np.empty(len(x)), np.empty(len(x))
+    e1[0] = e2[0] = x[0]
+    for i in range(1, len(x)):
+        e1[i] = a * x[i] + (1 - a) * e1[i - 1]
+        e2[i] = a * e1[i] + (1 - a) * e2[i - 1]
+    return 2 * e1 - e2
+
+
+def simulate_exits_dema(op, lo, cl, e, stop, dm):
+    """Whole position: initial stop (gaps fill at the open), else exit at the next open after
+    the first close below DEMA. No fixed target."""
+    pending = False
+    for b in range(e, len(cl)):
+        if pending:
+            return [(b, 1.0, op[b], "dema")]
+        if b > e and op[b] <= stop:
+            return [(b, 1.0, op[b], "stop")]
+        if lo[b] <= stop:
+            return [(b, 1.0, stop, "stop")]
+        pending = cl[b] < dm[b]
+    return [(len(cl) - 1, 1.0, cl[-1], "open_at_end")]
 
 
 def volume_profile(hi, lo, cl, vol, bins=50, va=0.70, hvn_mult=1.5):
@@ -155,6 +183,7 @@ def scan_stock(op, hi, lo, cl, vol, bench, ok, p, funnel=None):
     piv = pivot_lows(lo, p.k)
     piv_idx = np.flatnonzero(piv)
     atr = atr14(hi, lo, cl)
+    dm = dema(cl, p.dema_n) if p.exit == "dema" else None
     tv = cl * vol
     out, used, cool, cache = [], set(), -1, {}
     for t in range(max(p.min_bars, p.pb_bars[1] + 1, 14), n - 1):
@@ -240,7 +269,9 @@ def scan_stock(op, hi, lo, cl, vol, bench, ok, p, funnel=None):
                 "pos_poc": pos,
                 "rr": rr,
                 "rs_pb": cl[t] / cl[j] - bench[t] / bench[j],
-                "exits": simulate_exits(
+                "exits": simulate_exits_dema(op, lo, cl, e, stop, dm)
+                if p.exit == "dema"
+                else simulate_exits(
                     op,
                     hi,
                     lo,

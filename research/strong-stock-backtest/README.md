@@ -24,7 +24,54 @@ Research only. Nothing here is investment advice.
 | Max DD | 0.00% | −1.26% | −16.11% |
 | Exposure | 0% | 0.19% | 100% |
 
-**Why so little happens: the pattern itself is rare.** Over 2014–2024, the 50 stocks produced 1,919 advances of 20% or more. 34 of them passed every pattern rule and could be filled. Only **18 had an entry inside 2021–2024**, about one every 2.7 months across the whole index. As equal-weight events, those 18 had a 27.8% win rate, mean net +0.24%, and PF 1.07. Over the same holding days they trailed NIFTYBEES by −1.63% on average. 18 events is too few to say anything either way.
+**Why so little happens: the bottleneck is the stack of gates plus a rare trigger, not one bug.** (An earlier version of this paragraph compared 1,919 setups from 2014–2024, including warm-up years, with 18 entries from 2021–2024. That mixed two periods, and 1,919 counted (swing low, swing high) pairs, not distinct rallies. The figures below are in-window only.)
+
+Funnel for swing highs inside 2021–2024 (each row keeps setups that passed every row above it):
+
+| Stage | Kept | Pass rate |
+|---|---|---|
+| ≥ 20% advance in 21–63 bars (835 SL→SH pairs from 626 distinct swing lows) | 835 | – |
+| POC in the upper 40% of the advance | 269 | 32% |
+| Close crosses back above POC (the trigger) | 96 | 36% |
+| Pullback 38.2–61.8% | 48 | 50% |
+| ≤ 2 closes below VAL | 46 | 96% |
+| Pullback volume ≤ 0.8× advance | 21 | 46% |
+| Next open fillable (≤ 3% above POC, above stop) | 18 | 86% |
+
+Removing one gate at a time (all others kept) gives entries in 2021–2024 of:
+
+| Gate removed | Entries |
+|---|---|
+| none (baseline) | 18 |
+| volume contraction | 38 |
+| retracement band | 36 |
+| advance ≥ 20% → ≥ 10% | 28 |
+| POC upper 40% | 22 |
+| gap guard / pullback 5–20 → 3–40 bars | 21 / 21 |
+| cooldown | 19 |
+| VAL defended | 18 |
+| advance 21–63 → 10–126 bars | 10 (fewer: a wider window picks an older, lower swing low and moves the POC) |
+| reclaim at VAH instead of POC | 10 |
+| **all five profile/pullback filters off** | **124** |
+
+No single gate is the bottleneck: removing any one at most doubles the count. Even with all five filters off, the trigger alone allows 124 entries, about 0.6 per stock per year. That trigger is "close crosses back above the advance POC, 5–20 sessions after a fresh high, at the end of a 21–63-bar advance of 20%+". The six AND-ed gates multiply to about 2% (835 → 18). Reproduce with `python bottleneck.py`.
+
+### DEMA-10 trail exit (`python run.py nifty50_dema`)
+
+Requested change: no fixed target. Exit the whole position at the next open after the first close below the 10-day DEMA (2·EMA − EMA(EMA), α = 2/11). The initial stop is kept, and a gap through it fills at the open. TP1/TP2, the runner, the VAL invalidation and the time stop are all off. The R:R gate is dropped because it is TP1-based. Entries are unchanged.
+
+| | Primary | Relaxed | Event level (all 18 setups) |
+|---|---|---|---|
+| Closed trades | 2 (both losers) | 3 (1 winner) | 18 |
+| Win rate | 0% | 33.3% | 33.3% |
+| Avg win / avg loss | – / −3.21% | +1.07% / −3.21% | – |
+| Profit factor | 0.00 | 0.18 | 0.41 |
+| Mean / median net per trade | – | – | −0.71% / −0.54% |
+| Mean excess vs NIFTYBEES | – | – | −0.68% |
+| Median hold | – | – | 5 sessions |
+| CAGR / max DD | −0.11% / −0.44% | −0.09% / −0.44% | – |
+
+A 10-day DEMA on daily bars hugs price, so most trades exit on the first down close, a median of 5 sessions in. That is worse than the HVRP targets on these 18 setups (event PF 0.41 vs 1.07). Hand check: BEL closed at 66.77 on 2021-10-28, below DEMA 67.91, and exited at the 10-29 open of 65.93, above the 63.92 stop. That matches `trades.csv`.
 
 **Hand audit against raw yfinance bars (no code bug found):**
 
@@ -259,7 +306,8 @@ The US ledger is in `results/us/variants.csv`. Its best row is `no_sector_gate` 
 cd research/strong-stock-backtest
 uv run --with-requirements requirements.txt pytest -q -p no:cacheprovider
 uv run --with-requirements requirements.txt python run.py india us
-uv run --with-requirements requirements.txt python run.py nifty50
+uv run --with-requirements requirements.txt python run.py nifty50 nifty50_dema
+uv run --with-requirements requirements.txt python bottleneck.py
 ```
 
 The first run downloads about 190 MB into `data/cache/` (git-ignored). Later runs read the cache. Prices are re-downloaded on a fresh clone, so numbers can drift as Yahoo revises history. Versions used: Python 3.12.13, yfinance 1.8.0, pandas 3.1.1, numpy 2.5.4, matplotlib 3.11.2.
