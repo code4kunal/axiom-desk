@@ -42,3 +42,50 @@ CAGR 25.4% vs NIFTYBEES 25.1% (1.01x), max DD -15.6% vs -16.1%, Calmar 1.63 vs 1
 Exposure 51%, avg hold 86 days. Exits: 79 two closes < SMA200, 22 screen fail. Mix L 29 / M 28 / S 29 / micro 15.
 Gate: win 30.7 (<80) FAIL; CAGR 25.4 > 20 but 1.01x Nifty (<2x) FAIL; Calmar 1.63 (<1.75) FAIL; mix PASS.
 Holdout not opened (pre-registered rule). Interim run on 651 stocks: CAGR 15.7, win 26.9, DD -7.6.
+
+## Variant 2: screen only (pre-registered 2026-11-17, after variant 1's dev result, before this run)
+Question: does the GARP screen itself beat the Nifty, with the dip/SMA200 timing removed?
+- Each month-end: every stock that passes the screen and is liquid (Rs 2 cr 20-day median traded value), equal weight.
+- Rebalanced at the next session's open (`rotation.backtest` with `targets`), NSE costs + 10 bp slippage, no regime filter, no cash sleeve.
+- Window: dev 2020-07-01 (first rebalance off the 2020-06-30 screen) to 2023-12-31. Holdout stays closed unless it passes.
+- Read: beats NIFTYBEES CAGR and Calmar clearly -> the screen has an edge and variant 1's timing wastes it; otherwise GARP is dropped.
+- Variant ~142 of this research.
+
+## Variant 2 result (dev 2020-07-01 to 2023-12-31) - fails gate, but beats the Nifty
+Screen-only book: CAGR 41.7% vs NIFTYBEES 24.6% (1.69x), max DD -23.2% vs -16.1%, Calmar 1.80 vs 1.53, Sharpe 1.88,
+position win 56.0%, month win 68.3%. Names held: median 40 (11-75). Gate: Calmar PASS, 2x FAIL (1.69x), win FAIL.
+Read: the screen picks winners; variant 1's dip/SMA200 timing threw most of it away.
+Fix in the same run: TTM sales growth from a zero prior-year base was +inf and passed; now fails (test added). Variant 1 rerun unchanged (25.41%).
+
+## Variant 3: GARP basket driven by the regime ladder (pre-registered 2026-11-17, before the run)
+Combines this thread with research/strong-stock-backtest (refine.py ladder, sector.py asset_trend), both unchanged.
+G = variant 2 book (all liquid GARP passers, equal weight). atrend = sector.py asset_trend (NIFTYBEES, JUNIORBEES, gold,
+gilt, Nasdaq 100, S&P 500; each 1/6 while above its SMA200, else liquid). Regime from refine.regime_label on the signal day.
+- garp_regime: R1 calm bull -> G; R2 mixed bull -> 50% G + 50% atrend; R3 calm bear -> atrend; R4 stressed bear -> gold/gilt trend.
+- garp_half: 50% G + 50% atrend every month (control).
+Sector rotation is not used: sector filters cost ~15 CAGR pts and sector-trend defence lost to asset_trend (ATTEMPTS.md).
+Dev 2020-07-01 to 2023-12-31. Gate per window: Calmar >= 1.75 and CAGR >= 2x NIFTYBEES; position win reported.
+2024-26 opened only for a dev passer; it was already inspected for regime rules, so even a pass there needs paper trading.
+Variants ~171-172 across both threads.
+
+## Variant 3 result (dev 2020-07-01 to 2023-12-31) - 0/2 pass
+CAGR / max DD / Calmar / position win (NIFTYBEES CAGR 24.6, 2x = 49.3):
+ garp_regime 32.9 / -19.8 / 1.66 / 56.2    garp_half 26.7 / -15.9 / 1.68 / 57.9
+ garp_only   41.7 / -23.2 / 1.80 / 56.0    asset_only 12.4 / -10.8 / 1.15 / 66.5
+Regime months: R1 25, R2 10, R3 1, R4 6. The ladder and the blend cut CAGR more than DD: lower Calmar than G alone.
+Read: in dev the regime layer adds no edge to the GARP basket (same as momentum books in refine.py). G alone is the best book,
+but no out-of-sample window is clean: 2010-15 has no Screener 5-year growth; 2024-26 was inspected month by month.
+
+## Holdout run (user: "Open 2024-26 once"), pre-registered 2026-11-17 before the run
+Single candidate: garp_only (variant 2), code and rules frozen as committed after variant 3 (no edit to garp.py/screen_targets).
+Window 2024-01-01 (rebalance off the 2023-12-29 screen) to 2026-11-13. Gate: Calmar >= 1.75 and CAGR >= 2x NIFTYBEES.
+Also read: CAGR and Calmar vs NIFTYBEES (edge or not). A fail is decisive; a pass still needs paper trading.
+This window is opened once; no rule change after it.
+
+## Holdout result 2024-01-01 to 2026-11-13 (opened once) - FAILS gate on Calmar; beats NIFTYBEES
+garp_only: CAGR 15.9% vs NIFTYBEES 6.3% (2.50x, 2x PASS), max DD -21.0% (2024-12-11 -> 2025-03-03) vs -15.2%,
+Calmar 0.76 vs 0.42 (1.75 FAIL), Sharpe 0.83 vs 0.57, position win 48.9%, month win 55.9%.
+Calendar: 2024 +35.5%, 2025 +4.7%, 2026 to Nov +7.4%. Dev rerun reproduced 41.73% before the holdout ran.
+Read: relative edge held out of sample (CAGR and Calmar above the Nifty in both windows); absolute gate failed.
+For reference (other thread, same window): asset_only 15.7 / -8.3 / 1.89 - same CAGR at under half the drawdown.
+No rule change after this run.

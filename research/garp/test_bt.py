@@ -39,3 +39,22 @@ def test_exit_on_first_failed_month_end():
     assert (tr.exit_date <= nxt).all()
     assert (tr[tr.signal_date < first_fail].reason == "screen_fail").all()
     assert (tr.entry_date > tr.signal_date).all()
+
+
+def test_screen_targets_equal_weight_passing_liquid_only():
+    d = pd.Timestamp("2021-01-29")
+    panel = pd.DataFrame({"A": [True], "B": [True], "C": [False]}, index=[d])
+    P = {"ok": pd.DataFrame({"A": [True], "B": [False], "C": [True]}, index=[d])}
+    tg = bt.screen_targets(P, panel)
+    assert tg(d) == {"A": 1.0}
+    assert tg(pd.Timestamp("2021-01-28")) == {}
+
+
+def test_ladder_routes_each_regime():
+    d1, d2, d3, d4 = pd.bdate_range("2021-01-04", periods=4)
+    label = pd.Series([1, 2, 3, 4], [d1, d2, d3, d4])
+    tg = bt.ladder_targets(lambda sd: {"G": 1.0}, lambda sd: {"A": 1.0}, lambda sd: {"D": 1.0}, label)
+    assert tg(d1) == {"G": 1.0}
+    assert tg(d2) == {"G": 0.5, "A": 0.5}
+    assert tg(d3) == {"A": 1.0}
+    assert tg(d4) == {"D": 1.0}

@@ -82,3 +82,11 @@ def test_quarter_rule_compares_three_back():
     r = garp.screen_row(pd.Timestamp("2022-06-01"), d["A"], q["Q"], 1e6)
     assert r["qtr"] is False  # 40 < 50
     assert r["sales"] == 1600  # TTM from four public quarters
+
+
+def test_ttm_growth_from_zero_base_fails():
+    d = grower()
+    qs = [f"{m} {y}" for y in (2020, 2021) for m in ("Mar", "Jun", "Sep", "Dec")]
+    q = garp.parse(page([2015], ["1"], ["1"], ["1"], qs, ["0"] * 4 + ["400"] * 4, ["10"] * 8))
+    r = garp.screen_row(pd.Timestamp("2022-03-01"), d["A"], q["Q"], 1e6)
+    assert not r["g1"] > 0.15

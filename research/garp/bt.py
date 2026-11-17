@@ -91,7 +91,109 @@ def trades(P, panel):
     return pd.DataFrame(rows)
 
 
+def screen_targets(P, panel):
+    """Variant 2: on signal day sd, equal weight over names passing the screen and liquid."""
+
+    def targets(sd):
+        if sd not in panel.index:
+            return {}
+        names = [t for t in panel.columns if panel.at[sd, t] and P["ok"].at[sd, t]]
+        return {t: 1 / len(names) for t in names}
+
+    return targets
+
+
+def screen_only(a="2020-07-01", b=DEV[1], tag="dev"):
+    os.chdir(SSB)
+    rot = importlib.import_module("rotation")
+    P = run.prepare("nse_all")
+    me = month_ends(P["c"].index, pd.Timestamp(DEV[0]))
+    panel, _ = garp.screen_panel(garp.load_all(), P["c"], me)
+    panel = panel.reindex(columns=[t for t in panel.columns if t in P["c"].columns])
+    a, b = pd.Timestamp(a), pd.Timestamp(b)
+    eq, per = rot.backtest(P, [], a, b, regime=False, targets=screen_targets(P, panel))
+    bench = P["bench"].reindex(eq.index)
+    res = {
+        "book": rot.summary(eq, per, bench),
+        "nifty": rot.summary(run.CAPITAL * bench / bench.iloc[0], np.array([]), bench),
+        "names_held": panel.loc[: me[-1]].sum(axis=1).describe().round(1).to_dict(),
+    }
+    out = HERE / "results"
+    (out / f"metrics_screen_only_{tag}.json").write_text(json.dumps(res, indent=1, default=str))
+    eq.rename("equity").to_csv(out / f"equity_screen_only_{tag}.csv")
+    print(json.dumps(res, indent=1, default=str))
+
+
+def ladder_targets(garp_t, atrend, defence, label):
+    """Variant 3: refine.py's ladder with the GARP book as the stock sleeve."""
+    mix = importlib.import_module("refine").mix
+    steps = {
+        1: garp_t,
+        2: lambda sd: mix([(0.5, garp_t(sd)), (0.5, atrend(sd))]),
+        3: atrend,
+        4: defence,
+    }
+    return lambda sd: steps[label[sd]](sd)
+
+
+def combo():
+    os.chdir(SSB)
+    rot, ref = importlib.import_module("rotation"), importlib.import_module("refine")
+    P = run.prepare("nse_all")
+    cal = P["c"].index
+    me = month_ends(cal, pd.Timestamp(DEV[0]))
+    panel, _ = garp.screen_panel(garp.load_all(), P["c"], me)
+    panel = panel.reindex(columns=[t for t in panel.columns if t in P["c"].columns])
+    g = screen_targets(P, panel)
+    assets = (
+        pd.read_csv(run.DATA / "assets.csv", index_col=0, parse_dates=True).reindex(cal).ffill()
+    )
+    asma = assets.rolling(200).mean()
+    P["c"], P["o"] = pd.concat([P["c"], assets], axis=1), pd.concat([P["o"], assets], axis=1)
+
+    def atrend(sd):
+        return ref.trend_weights(assets.loc[sd], asma.loc[sd], ref.TREND)
+
+    def defence(sd):
+        return ref.trend_weights(assets.loc[sd], asma.loc[sd], ("gold", "gilt"))
+
+    nb = assets["niftybees"]
+    vol20 = nb.pct_change().rolling(20).std()
+    mid = pd.read_csv(run.DATA / "sectors.csv", index_col=0, parse_dates=True)["midcap50"]
+    mid = mid.reindex(cal).ffill()
+    up, wide = nb > nb.rolling(200).mean(), mid > mid.rolling(200).mean()
+    stress = vol20 > vol20.rolling(252).median()
+    label = pd.Series([ref.regime_label(*x) for x in zip(up, wide, stress, strict=True)], cal)
+    books = {
+        "garp_regime": ladder_targets(g, atrend, defence, label),
+        "garp_half": lambda sd: ref.mix([(0.5, g(sd)), (0.5, atrend(sd))]),
+        "garp_only": g,
+        "asset_only": atrend,
+    }
+    a, b = pd.Timestamp("2020-07-01"), pd.Timestamp(DEV[1])
+    res = {}
+    for name, t in books.items():
+        eq, per = rot.backtest(P, [], a, b, regime=False, targets=t)
+        bench = P["bench"].reindex(eq.index)
+        s = rot.summary(eq, per, bench)
+        nifty = run.perf(bench)["cagr_pct"]
+        s["nifty_cagr"] = nifty
+        s["gate_pass"] = bool(s["calmar"] >= 1.75 and s["cagr_pct"] >= 2 * nifty)
+        res[name] = s
+        eq.rename("equity").to_csv(HERE / "results" / f"equity_{name}_dev.csv")
+    sig = [cal[cal.get_loc(d) - 1] for d in ref.month_firsts(cal, a) if d <= b]
+    res["regime_months"] = pd.Series([label[d] for d in sig]).value_counts().sort_index().to_dict()
+    (HERE / "results" / "metrics_combo.json").write_text(json.dumps(res, indent=1, default=str))
+    print(json.dumps(res, indent=1, default=str))
+
+
 def main(mode="dev"):
+    if mode == "screen":
+        return screen_only()
+    if mode == "holdout":
+        return screen_only("2024-01-01", HOLD[1], "holdout")
+    if mode == "combo":
+        return combo()
     os.chdir(SSB)  # run.prepare reads data/ relative to its folder
     P = run.prepare("nse_all")
     data = garp.load_all()

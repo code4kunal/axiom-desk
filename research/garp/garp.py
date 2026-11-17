@@ -76,7 +76,8 @@ def screen_row(d, A, Q, price):
     sales = q.sales.iloc[-4:].sum() if ttm else fy.sales
     np_now = q.np.iloc[-4:].sum() if ttm else fy.np
     if len(q) >= 8 and ttm:
-        g1 = q.sales.iloc[-4:].sum() / q.sales.iloc[-8:-4].sum() - 1
+        prev = q.sales.iloc[-8:-4].sum()
+        g1 = q.sales.iloc[-4:].sum() / prev - 1 if prev > 0 else np.nan
     else:
         g1 = fy.sales / f1.sales - 1 if f1.sales > 0 else np.nan
     # np in Rs crore, eps in Rs: shares = np*1e7/eps, so mcap in crore = price * np / eps
