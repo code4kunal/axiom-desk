@@ -47,7 +47,7 @@ def main():
     for k, (i, e) in SECTORS.items():
         ix = c[i].ffill()
         out[f"{k}_idx"] = ix
-        if e is None:
+        if e is None or c[e].dropna().empty:  # no ETF, or not listed yet (early era)
             out[f"{k}_etf"], out[f"{k}_tv"] = 0, 0.0
             continue
         ec = c[e].ffill().where(c[e].notna().cumsum() > 0)
@@ -66,7 +66,7 @@ def main():
     out["midcap50"] = c["^NSEMDCP50"].ffill()  # risk-off trigger, not a sector
     df = pd.DataFrame(out)
     df.index.name = "date"
-    df.to_csv(run.DATA / "sectors.csv", float_format="%.4f")
+    df.to_csv(run.DATA / f"sectors{run.SFX}.csv", float_format="%.4f")
     print(pd.DataFrame(check).T.to_string())
     zero = df.filter(like="_idx").pct_change() == 0
     stale = {k: int(z.groupby((~z).cumsum()).sum().max()) for k, z in zero.items()}

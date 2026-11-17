@@ -35,6 +35,21 @@ Universe: every NSE EQ stock (`EQUITY_L.csv`, 2,403 with data), ₹2 cr median t
 
 Files: `rotation.py` (monthly momentum engine), `sector.py` (sector, factor and asset books; `python sector.py full`), `dip.py` / `dip_mix.py` (RSI dip-buy), `fetch_assets.py` and `fetch_sectors.py` (build `data/assets.csv` and `data/sectors.csv` from yfinance and mfapi.in; git-ignored, regenerate them), `test_rotation.py`, `test_sector.py`. Results are in `results/{rotation,sector,dip_mix}/`.
 
+### Refined picks and exits, fundamentals, regime switching, fresh 2010–15 holdout (2026-11-17)
+
+`refine.py` adds a trend/near-high/volatility filter, a rank buffer, an SMA100 stop, volatility targeting, a Screener growth filter (`fundamentals.py`) and a four-state regime ladder (Nifty trend, Midcap 50 breadth, Nifty volatility). The 2024–26 window was examined month by month while diagnosing the regime book, so it is burned. The same frozen code was then run once on a fresh window, 2010-04 → 2015-12 (`ERA=early`; Nifty 7.5%, so 2× = 14.9%). **0 of 13 books pass.**
+
+| Book | 2016–23 Calmar | 2024–26 Calmar | 2010–15 CAGR / DD / Calmar |
+|---|---|---|---|
+| Asset trend (`asset_only`) | 0.98 | 1.89 | 11.7% / −5.0% / 2.34 |
+| Regime ladder (`g_regime`) | 1.34 | 0.24 | 16.8% / −12.7% / 1.32 |
+| Regime ladder, two-signal switch (`g_regime_hold`) | 0.89 | 0.30 | 19.2% / −13.4% / 1.44 |
+| 50% refined momentum + 50% asset trend (`r_all_half`) | 1.05 | 1.06 | 13.4% / −13.5% / 0.99 |
+
+- Asset trend clears the Calmar target in two windows but earns 2× Nifty only when the Nifty is weak. The stock books earn 2× Nifty but draw down too far. No book does both in any one window.
+- The 2010–15 universe is today's NSE list (882 names with prices by 2010-04, delistings missing), which flatters the stock books, and they still fail.
+- Fundamentals books are 2016–26 only: Screener annual figures start FY2015.
+
 RISK: delisted stocks are missing; sector indices are price indices (no dividends); yfinance has split artefacts (removed in assets by `despike()`, but not in stock prices: 39 suspect cells); thin ETFs (LTGILTBEES, HNGSNGBEES) quote noisily; NSE factor indices were unavailable, so low-vol 30 is rebuilt from prices; mfapi.in and ticker maps are UNVERIFIED; the holdout is 2.9 years.
 
 ## Nifty 50, 2021-01-01 → 2024-12-31 (follow-up check)
@@ -336,6 +351,10 @@ PYTHONPATH=. uv run --with-requirements requirements.txt python fetch_assets.py
 PYTHONPATH=. uv run --with-requirements requirements.txt python fetch_sectors.py
 PYTHONPATH=. uv run --with-requirements requirements.txt python rotation.py
 PYTHONPATH=. uv run --with-requirements requirements.txt python sector.py full
+PYTHONPATH=. uv run --with-requirements requirements.txt python refine.py
+ERA=early PYTHONPATH=. uv run --with-requirements requirements.txt python fetch_assets.py
+ERA=early PYTHONPATH=. uv run --with-requirements requirements.txt python fetch_sectors.py
+ERA=early PYTHONPATH=. uv run --with-requirements requirements.txt python refine.py
 ```
 
 The first run downloads about 190 MB into `data/cache/` (git-ignored). Later runs read the cache. Prices are re-downloaded on a fresh clone, so numbers can drift as Yahoo revises history. Versions used: Python 3.12.13, yfinance 1.8.0, pandas 3.1.1, numpy 2.5.4, matplotlib 3.11.2.

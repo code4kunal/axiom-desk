@@ -33,6 +33,8 @@ def amfi(code):
 
 def chain(old, new):
     """Old series until new starts, then new's returns; levels in old's units."""
+    if new.dropna().empty:  # early era: the ETF had not listed yet
+        return old
     t0 = new.first_valid_index()
     old = old.loc[:t0].dropna()
     return pd.concat([old.iloc[:-1], new.loc[t0:] * old.iloc[-1] / new.loc[t0]])
@@ -62,10 +64,11 @@ def main():
     us_inr = {"silver_usd": raw["SI=F"] * fx, "sp500": raw["^GSPC"] * fx}
     us_inr = {k: v.ffill().shift(1).reindex(cal, method="ffill") for k, v in us_inr.items()}
     nse = raw[syms].reindex(cal).ffill()
-    gilt_mf = amfi(120605).reindex(cal, method="ffill")
+    liq, gilt = (100851, 100369) if run.ERA else (118701, 120605)  # regular plans pre-2013
+    gilt_mf = amfi(gilt).reindex(cal, method="ffill")
     out = pd.DataFrame(
         {
-            "liquid": amfi(118701).reindex(cal, method="ffill"),
+            "liquid": amfi(liq).reindex(cal, method="ffill"),
             "gilt": chain(gilt_mf, nse["LTGILTBEES.NS"].dropna()).reindex(cal),
             "gold": nse["GOLDBEES.NS"],
             "silver": chain(us_inr["silver_usd"], nse["SILVERBEES.NS"].dropna()).reindex(cal),
@@ -78,7 +81,7 @@ def main():
     )
     out = despike(out)
     out.index.name = "date"
-    out.to_csv(run.DATA / "assets.csv", float_format="%.4f")
+    out.to_csv(run.DATA / f"assets{run.SFX}.csv", float_format="%.4f")
     print(out.notna().sum().to_dict(), out.index[0].date(), out.index[-1].date())
     a, b = out.loc[:"2016-01-04"].iloc[-1], out.loc[:"2023-12-29"].iloc[-1]
     print("CAGR % 2016-2023:", (100 * ((b / a) ** (1 / 8) - 1)).round(1).to_dict())

@@ -6,6 +6,7 @@ long-only portfolio with costs, and writes results/<market>/.
 """
 
 import json
+import os
 import sys
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +22,10 @@ from matplotlib.figure import Figure
 ROOT = Path(__file__).parent
 DATA, OUT = ROOT / "data", ROOT / "results"
 START, BT_START, END = "2014-01-01", "2016-01-01", "2026-11-14"
+ERA = os.environ.get("ERA", "")  # "early": 2006-2015 fresh holdout with its own data files
+if ERA == "early":
+    START, BT_START, END = "2006-01-01", "2010-04-01", "2016-01-01"
+SFX = f"_{ERA}" if ERA else ""
 CAPITAL = 10_000_000.0
 
 
@@ -114,7 +119,7 @@ def us_sectors(tick):
 
 
 def load(market):
-    cache = DATA / "cache" / f"{market}.pkl"
+    cache = DATA / "cache" / f"{market}{SFX}.pkl"
     if cache.exists():
         return pd.read_pickle(cache)
     cfg = MARKETS[market]

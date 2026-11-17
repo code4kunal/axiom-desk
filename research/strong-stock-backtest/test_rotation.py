@@ -86,3 +86,31 @@ def test_despike_removes_split_artefact_but_keeps_real_moves():
     out = despike(s)["x"].tolist()
     assert out[2] == out[3] == 33.6  # carried forward over the glitch
     assert out[7:] == [13.0, 12.5, 12.0, 11.5]  # a real -62% gap that stays is kept
+
+
+def test_stop_sells_at_next_open_and_parks_cash():
+    from rotation import backtest
+
+    d = pd.bdate_range("2021-01-01", periods=40)  # Feb 1 rebalance at d[21], none after
+    c = pd.DataFrame({"A": 100.0}, index=d)
+    c.iloc[30:, 0] = 80.0  # gap down on session 30
+    o = c.copy()
+    o.iloc[31, 0] = 70.0  # next open is lower still
+    stop = pd.DataFrame(False, index=d, columns=["A"])
+    stop.iloc[30, 0] = True
+    P = {"c": c, "o": o, "regime": pd.Series(True, d)}
+    eq, per = backtest(P, [], d[1], d[-1], targets=lambda sd: {"A": 1.0}, stop=stop)
+    jan_hold = eq.loc[: d[29]]
+    assert eq.iloc[-1] == pytest.approx(eq.loc[d[31]])  # flat after the exit: cash, no re-entry
+    assert per[-1] == pytest.approx(70.0 / 100.0 - 1)  # filled at the next open, not the close
+    assert eq.loc[d[31]] < jan_hold.iloc[-1] * 0.71
+
+
+def test_chain_splices_on_returns_and_keeps_old_when_new_never_listed():
+    from fetch_assets import chain
+
+    d = pd.bdate_range("2020-01-01", periods=4)
+    old = pd.Series([100.0, 110.0, 121.0, 133.1], d)
+    new = pd.Series([np.nan, np.nan, 10.0, 12.0], d)
+    assert chain(old, new).tolist() == pytest.approx([100.0, 110.0, 121.0, 145.2])
+    assert chain(old, new * np.nan).equals(old)  # early era: ETF not listed yet

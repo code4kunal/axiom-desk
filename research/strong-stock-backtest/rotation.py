@@ -67,12 +67,14 @@ def sleeve_weights(rows, weights, tops):
     return w
 
 
-def backtest(P, sleeves, start, end, regime=True, defend=None, targets=None):
+def backtest(P, sleeves, start, end, regime=True, defend=None, targets=None, stop=None):
     """sleeves: [(eligibility mask, portfolio weight, names held)]; rebalanced monthly.
 
     defend: 6-month momentum of the asset columns; when given, risk-off months hold
     defensive_weights() instead of cash.
     targets: callable(signal day) -> {column: weight}; replaces sleeves and regime when given.
+    stop: bool frame; a held name flagged True at a close is sold at the next open, between
+    rebalances, and its cash waits for the next rebalance.
     """
     cfg = run.MARKETS["india"]
     c, o = P["c"].ffill(), P["o"]
@@ -108,6 +110,14 @@ def backtest(P, sleeves, start, end, regime=True, defend=None, targets=None):
                 basis[k] = px[k]
                 if sh[k] == 0:
                     del sh[k], basis[k]
+        elif stop is not None:
+            pd_ = c.index[c.index.get_loc(d) - 1]
+            for k in [k for k in sh if k in stop.columns and stop.at[pd_, k]]:
+                px_k = o.at[d, k] if pd.notna(o.at[d, k]) else c.at[pd_, k]
+                periods.append(px_k / basis[k] - 1)
+                v = sh[k] * px_k * (1 - cfg["slip"])
+                cash += v - cfg["fees"]("sell", v)
+                del sh[k], basis[k]
         curve.append(cash + sum(n * c.at[d, k] for k, n in sh.items()))
     return pd.Series(curve, index=dates), np.array(periods)
 
