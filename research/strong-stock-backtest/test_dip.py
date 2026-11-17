@@ -78,3 +78,10 @@ def test_flag_needs_pole_and_shallow_pullback():
     assert not flag_ok(weak + 1, weak, t)
     fresh = np.r_[np.linspace(99, 129, 33), [128, 127.5]]  # high only 2 bars ago
     assert not flag_ok(fresh + 1, fresh, t)
+
+
+def test_dip_exit_prev_high_rule():
+    op, hi, lo, cl = _bars([100, 98, 99.5, 100.5, 101])  # bar 2 closes 99.5 > bar 1 high 99
+    args = (op, hi, lo, cl, np.full(5, 200.0), np.full(5, 2.0), 1)
+    assert dip_exit(*args, rule="prev_high") == (3, 100.5, "prev_high")
+    assert dip_exit(*args) == (4, 101.0, "open_at_end")

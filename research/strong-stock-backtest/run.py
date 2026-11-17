@@ -57,6 +57,10 @@ MARKETS["nifty50"] = dict(
 )
 # Same, but no fixed target: hold until a close below the 10-day DEMA (exit next open) or the stop.
 MARKETS["nifty50_dema"] = dict(MARKETS["nifty50"], exit="dema")
+# Whole Nifty 500 with a looser liquidity floor: 20-day median traded value >= Rs 2 cr.
+MARKETS["india_2cr"] = dict(MARKETS["india"], data="india", min_tv=2e7)
+# All NSE EQ stocks, Rs 2 cr liquidity: lets size ranks run across the whole market, not one list.
+MARKETS["nse_all"] = dict(MARKETS["india"], min_tv=2e7)
 
 
 # ---------------------------------------------------------------- data
@@ -64,6 +68,13 @@ MARKETS["nifty50_dema"] = dict(MARKETS["nifty50"], exit="dema")
 
 def universe(market):
     """(yf tickers, sector map, point-in-time membership frame or None)."""
+    if market == "nse_all":  # every EQ-series stock listed on NSE today (still misses delistings)
+        u = pd.read_csv(DATA / "indices" / "EQUITY_L.csv", skipinitialspace=True)
+        u.columns = u.columns.str.strip()
+        tick = [s + ".NS" for s in u.loc[u["SERIES"] == "EQ", "SYMBOL"]]
+        n500 = pd.read_csv(DATA / "nifty500.csv")
+        sec = dict(zip(n500["Symbol"] + ".NS", n500["Industry"], strict=True))
+        return tick, {t: sec.get(t, "Unknown") for t in tick}, None
     if market == "india":
         u = pd.read_csv(DATA / "nifty500.csv")
         u = u[u["Series"] == "EQ"]

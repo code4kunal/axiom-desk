@@ -74,8 +74,12 @@ def val_upper_ok(hi, lo, cl, vol, piv_idx, t, cache, p):
     return (cache[(s, j)]["val"] - lo[s]) / rng >= 0.5
 
 
-def dip_exit(op, hi, lo, cl, sma5, atr, e, max_hold=10, stop_mult=2.5):
-    """(exit bar, price, reason) for a long bought at op[e]."""
+def dip_exit(op, hi, lo, cl, sma5, atr, e, max_hold=10, stop_mult=2.5, rule="sma5"):
+    """(exit bar, price, reason) for a long bought at op[e].
+
+    rule: "sma5" exits after a close above the 5-day SMA, "prev_high" after a close above
+    the prior bar's high.
+    """
     stop = op[e] - stop_mult * atr[e - 1 if e > 0 else e]
     pending = None
     for b in range(e, len(cl)):
@@ -85,16 +89,28 @@ def dip_exit(op, hi, lo, cl, sma5, atr, e, max_hold=10, stop_mult=2.5):
             return b, op[b], "stop"
         if lo[b] <= stop:
             return b, stop, "stop"
-        if cl[b] > sma5[b]:
-            pending = "sma5"
+        if cl[b] > (sma5[b] if rule == "sma5" else hi[b - 1] if b > 0 else np.inf):
+            pending = rule
         elif b - e + 1 >= max_hold:
             pending = "time"
     return len(cl) - 1, cl[-1], "open_at_end"
 
 
-def signals(P):
+def size_bucket(P):
+    """Point-in-time size proxy: daily rank by 20-day median traded value among liquid names.
+
+    shortcut: traded value stands in for market cap (no free PIT cap data); swap in NSE
+    index membership if a history file appears.
+    """
+    r = P["tv20"].where(P["ok"]).rank(axis=1, ascending=False)
+    lab = np.select([r <= 100, r <= 250, r <= 500], ["L", "M", "S"], "X")  # X: micro, below 500
+    return pd.DataFrame(lab, r.index, r.columns)
+
+
+def signals(P, rule="sma5"):
     p = Params()
     rows = []
+    bucket = size_bucket(P)
     for tk in P["tick"]:
         m = P["c"][tk].notna() & P["o"][tk].notna() & P["h"][tk].notna() & P["l"][tk].notna()
         if m.sum() < 300:
@@ -123,7 +139,7 @@ def signals(P):
             for k, v in trig.items():
                 if not v or t <= busy_until[k]:
                     continue
-                x, px, why = dip_exit(op, hi, lo, cl, sma5, atr, t + 1)
+                x, px, why = dip_exit(op, hi, lo, cl, sma5, atr, t + 1, rule=rule)
                 busy_until[k] = x  # one open trade per stock per trigger
                 rows.append(
                     {
@@ -138,6 +154,7 @@ def signals(P):
                         "exit": px,
                         "reason": why,
                         "rs": rs[t],
+                        "bucket": bucket.at[dates[t], tk],
                         "sessions": x - (t + 1),
                         "sig20": P["sig20"][tk].iloc[np.flatnonzero(m)[t]],
                         "adv20": P["tv20"][tk].iloc[np.flatnonzero(m)[t]],
@@ -146,19 +163,21 @@ def signals(P):
     return pd.DataFrame(rows)
 
 
-def portfolio(P, sig, start, end):
+def portfolio(P, sig, start, end, max_pos=MAX_POS, weight=WEIGHT, quota=None):
     """Equal 10% slots, max 10 positions, cash only, NSE costs; marked at the close."""
     cfg = run.MARKETS["india"]
     c = P["c"].ffill()
     dates = c.index[(c.index >= start) & (c.index <= end)]
     by_day = {d: g.sort_values("rs", ascending=False) for d, g in sig.groupby("entry_date")}
-    cash, eq_prev, held, trades, curve = run.CAPITAL, run.CAPITAL, {}, [], []
+    cash, eq_prev, held, trades, curve, expo = run.CAPITAL, run.CAPITAL, {}, [], [], []
     for d in dates:
         for _, r in by_day.get(d, pd.DataFrame()).iterrows():
-            if r.ticker in held or len(held) >= MAX_POS:
+            if r.ticker in held or len(held) >= max_pos:
+                continue
+            if quota and sum(h[0].bucket == r.bucket for h in held.values()) >= quota[r.bucket]:
                 continue
             fill = r.entry * (1 + cfg["slip"])
-            qty = np.floor(min(WEIGHT * eq_prev, cash / 1.002) / fill)
+            qty = np.floor(min(weight * eq_prev, cash / 1.002) / fill)
             if qty < 1:
                 continue
             cost = qty * fill + cfg["fees"]("buy", qty * fill)
@@ -177,7 +196,10 @@ def portfolio(P, sig, start, end):
             )
         eq_prev = cash + sum(q * c.at[d, k] for k, (_, q, _) in held.items())
         curve.append(eq_prev)
-    return pd.Series(curve, index=dates), pd.DataFrame(trades)
+        expo.append(1 - cash / eq_prev)
+    eq = pd.Series(curve, index=dates)
+    eq.attrs["exposure_pct"] = round(100 * float(np.mean(expo)), 1) if expo else 0.0
+    return eq, pd.DataFrame(trades)
 
 
 def stats(eq, tr, bench):
@@ -198,6 +220,7 @@ def stats(eq, tr, bench):
         "beta": s.get("beta"),
         "alpha_ann_pct": s.get("alpha_ann_pct"),
         "dd_duration_sessions": s["dd_duration_sessions"],
+        "exposure_pct": eq.attrs.get("exposure_pct"),
         "exits": tr.reason.value_counts().to_dict() if len(tr) else {},
         "bench_cagr_pct": b["cagr_pct"],
         "bench_max_dd_pct": b["max_dd_pct"],

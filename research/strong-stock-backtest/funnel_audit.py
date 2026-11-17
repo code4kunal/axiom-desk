@@ -1,4 +1,4 @@
-"""Nifty 50, 2021-2024: setup funnel and one-gate-removed counts. Run: python bottleneck.py"""
+"""Nifty 50, 2021-2024: setup funnel and one-gate-removed counts. Run: python funnel_audit.py"""
 
 from dataclasses import replace
 

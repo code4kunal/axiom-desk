@@ -1,2 +1,4 @@
 data/cache/
 __pycache__/
+data/assets.csv
+data/sectors.csv

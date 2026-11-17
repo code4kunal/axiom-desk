@@ -13,6 +13,30 @@ Research only. Nothing here is investment advice.
 - **Event level:** every fillable setup counted as an equal-weight trade, with no capacity limit. India: 392 closed events, 26.3% win rate, mean net +0.71% per trade, **mean excess vs NIFTYBEES over the same holding window −0.90%**. US: 121 closed events, mean excess vs SPY −2.27%. Setups still open on the last session are left out (India 5, US 3). The setup does not beat holding the index over the same days.
 - **Portfolio exposure is 0–2.5%.** With the PDF's sizing (0.5% risk per trade, max 8 positions) and so few signals, the strategy sits in cash ~97%+ of the time. That alone rules out competing with buy-and-hold, whatever the per-trade edge.
 
+## Momentum rotation, sector and multi-asset books: negative result (2026-11-16/17)
+
+Target set by the user: CAGR > 20% with a position win rate > 80%, later also Calmar ≥ 1.75 and CAGR at least 2× the Nifty's over the same window (2016–26: ≥ 24.8%), mixing large, mid and small caps. **Nothing meets it out of sample.** This section records the attempt so it is not repeated. All ~140 variants are listed in `ATTEMPTS.md`. Every rule was written in the module docstring before its run.
+
+Universe: every NSE EQ stock (`EQUITY_L.csv`, 2,403 with data), ₹2 cr median traded value, sized each day by traded-value rank (L = top 100, M = 101–250, S = 251–500). Monthly rebalance, signal at the prior close. Full window 2016-01 → 2026-11-13. The holdout (2024 on) counts only for `combo` and `lms|sectsafe`, which were named before the run.
+
+| Book | CAGR | Max DD | Calmar | 2016–23 CAGR / DD | 2024–26 CAGR / DD | Position win |
+|---|---|---|---|---|---|---|
+| Momentum top 20, sector-trend when Nifty < 200-day SMA (`lms\|sectsafe`) | 17.5% | −36.1% | 0.49 | 26.3% / −36.1% | **−4.0% / −34.2%** | 51.8% |
+| ⅓ momentum (as above) + ⅓ low-vol 30 + ⅓ asset trend (`combo`) | 14.4% | −19.5% | 0.74 | 17.6% / −19.5% | **5.9% / −12.2%** | 55.9% |
+| Asset trend: NIFTYBEES, JUNIORBEES, gold, gilt, Nasdaq 100, S&P 500, each above its 200-day SMA | 11.9% | −10.8% | 1.10 | 10.6% / −10.8% | 15.7% / −8.3% | 67.5% |
+| NIFTYBEES | 12.4% | −36.3% | 0.34 | 14.6% / −36.3% | 6.3% / −15.2% | |
+
+- **Momentum's 2016–23 edge did not survive 2024–26.** Every momentum book lost at least 20 CAGR points in the holdout.
+- **Position win rates are 51–68% in every book.** Momentum earns from a few large winners, so an 80% position win rate is not reachable with it.
+- **Survivorship from today's index lists is worth about 9 CAGR points** (rotation on today's Nifty 500: 31.1%; on the whole market: 21.8%, dev).
+- **Ranking sectors adds nothing.** Top-3 sector rotation (14.7%) ≈ equal weight of all 14 sectors (14.9%) ≈ Nifty (14.6%). Restricting stocks to the top 3 sectors costs about 15 CAGR points. A sector trend gate halves drawdown.
+- **Risk-off triggers miss the 2018–19 midcap bear.** Nifty 50, Midcap 50 and breadth rules all switched in and out during it, and a 6-month-momentum "defensive" basket picked foreign equity just before Dec 2018.
+- **Sector ETFs were mostly not investable before 2020.** At ₹2 cr/day only CPSEETF and BANKBEES qualified, and that version made 6.3% CAGR.
+
+Files: `rotation.py` (monthly momentum engine), `sector.py` (sector, factor and asset books; `python sector.py full`), `dip.py` / `dip_mix.py` (RSI dip-buy), `fetch_assets.py` and `fetch_sectors.py` (build `data/assets.csv` and `data/sectors.csv` from yfinance and mfapi.in; git-ignored, regenerate them), `test_rotation.py`, `test_sector.py`. Results are in `results/{rotation,sector,dip_mix}/`.
+
+RISK: delisted stocks are missing; sector indices are price indices (no dividends); yfinance has split artefacts (removed in assets by `despike()`, but not in stock prices: 39 suspect cells); thin ETFs (LTGILTBEES, HNGSNGBEES) quote noisily; NSE factor indices were unavailable, so low-vol 30 is rebuilt from prices; mfapi.in and ticker maps are UNVERIFIED; the holdout is 2.9 years.
+
 ## Nifty 50, 2021-01-01 → 2024-12-31 (follow-up check)
 
 `python run.py nifty50` → `results/nifty50/`. Same rules and costs. Only the 50 current Nifty 50 stocks can trade. RS rank and sector rank still use the whole Nifty 500 cross-section. Price data is cut at 2024-12-31, so no exit can use a later bar. Benchmark: NIFTYBEES, total return.
@@ -54,7 +78,7 @@ Removing one gate at a time (all others kept) gives entries in 2021–2024 of:
 | reclaim at VAH instead of POC | 10 |
 | **all five profile/pullback filters off** | **124** |
 
-No single gate is the bottleneck: removing any one at most doubles the count. Even with all five filters off, the trigger alone allows 124 entries, about 0.6 per stock per year. That trigger is "close crosses back above the advance POC, 5–20 sessions after a fresh high, at the end of a 21–63-bar advance of 20%+". The six AND-ed gates multiply to about 2% (835 → 18). Reproduce with `python bottleneck.py`.
+No single gate is the bottleneck: removing any one at most doubles the count. Even with all five filters off, the trigger alone allows 124 entries, about 0.6 per stock per year. That trigger is "close crosses back above the advance POC, 5–20 sessions after a fresh high, at the end of a 21–63-bar advance of 20%+". The six AND-ed gates multiply to about 2% (835 → 18). Reproduce with `python funnel_audit.py`.
 
 ### DEMA-10 trail exit (`python run.py nifty50_dema`)
 
@@ -307,7 +331,11 @@ cd research/strong-stock-backtest
 uv run --with-requirements requirements.txt pytest -q -p no:cacheprovider
 uv run --with-requirements requirements.txt python run.py india us
 uv run --with-requirements requirements.txt python run.py nifty50 nifty50_dema
-uv run --with-requirements requirements.txt python bottleneck.py
+uv run --with-requirements requirements.txt python funnel_audit.py
+PYTHONPATH=. uv run --with-requirements requirements.txt python fetch_assets.py
+PYTHONPATH=. uv run --with-requirements requirements.txt python fetch_sectors.py
+PYTHONPATH=. uv run --with-requirements requirements.txt python rotation.py
+PYTHONPATH=. uv run --with-requirements requirements.txt python sector.py full
 ```
 
 The first run downloads about 190 MB into `data/cache/` (git-ignored). Later runs read the cache. Prices are re-downloaded on a fresh clone, so numbers can drift as Yahoo revises history. Versions used: Python 3.12.13, yfinance 1.8.0, pandas 3.1.1, numpy 2.5.4, matplotlib 3.11.2.
