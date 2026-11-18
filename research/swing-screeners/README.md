@@ -112,3 +112,49 @@ QMEP's risk-based sizing kept drawdowns small; SBEP's fixed 10% slots with a 60-
 - Entry next open (Stockbee). Stop: low of day t (both). Exit: next open after the first close < SMA20 (Qullamaggie EP trail), no time stop.
 - Size: Qullamaggie, 0.5% equity risk per trade, cap 20% of equity, max 10 names.
 - One variant. Dev was used to choose it, so a dev pass alone proves nothing: it would need the 2010-15 holdout. Running total ~179.
+
+## Results (run 2026-11-18, `python swing.py`; metrics in `results/metrics_main.json`) - every book FAILS the gate in dev
+
+### Dev 2016-01-01 to 2023-12-31
+| Book | Positions | Win % | Avg win / loss % | PF | CAGR % | Nifty CAGR % | Max DD % | Calmar | L/M/S/X % | Gate fails |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SB4 | 4564 | 36.4 | 6.86 / -5.15 | 0.77 | -37.82 | 14.63 | -97.82 | -0.387 | 16/38/34/11 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75 |
+| SBMB | 4062 | 39.0 | 5.93 / -4.8 | 0.83 | -28.61 | 14.63 | -94.32 | -0.303 | 19/37/33/11 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75 |
+| SBEP | 691 | 27.9 | 24.72 / -8.6 | 1.07 | 3.61 | 14.63 | -61.64 | 0.058 | 16/35/36/14 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75 |
+| QMBO | 658 | 25.4 | 8.53 / -4.81 | 0.85 | -3.95 | 14.63 | -39.77 | -0.099 | 7/27/44/21 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75, mix |
+| QMEP | 30 | 33.3 | 14.81 / -5.89 | 1.14 | 0.17 | 14.63 | -6.06 | 0.028 | 3/17/53/27 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75, mix |
+| JSHOT | 50 | 10.0 | 16.17 / -2.88 | 0.6 | -0.62 | 14.63 | -8.16 | -0.077 | 16/52/22/10 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75 |
+| MIX | 1512 | 32.9 | 10.72 / -4.94 | 1.03 | 2.0 | 14.63 | -43.55 | 0.046 | 19/34/35/13 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75 |
+
+### 2024-01-01 to 2026-11 (spent window, information only)
+| Book | Positions | Win % | Avg win / loss % | PF | CAGR % | Nifty CAGR % | Max DD % | Calmar | L/M/S/X % | Gate fails |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SB4 | 1712 | 38.0 | 6.68 / -5.46 | 0.74 | -41.6 | 6.34 | -81.15 | -0.513 | 10/14/34/42 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75 |
+| SBMB | 1608 | 36.2 | 5.9 / -5.21 | 0.62 | -50.76 | 6.34 | -88.87 | -0.571 | 12/15/33/40 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75 |
+| SBEP | 274 | 21.2 | 27.31 / -8.63 | 0.88 | -4.45 | 6.34 | -56.76 | -0.078 | 5/12/31/52 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75, mix |
+| QMBO | 381 | 19.9 | 7.78 / -4.7 | 0.6 | -20.75 | 6.34 | -54.29 | -0.382 | 7/10/23/59 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75, mix |
+| QMEP | 64 | 46.9 | 13.54 / -6.31 | 1.58 | 3.85 | 6.34 | -4.95 | 0.778 | 0/3/28/69 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75, mix |
+| JSHOT | 26 | 26.9 | 9.6 / -2.64 | 1.33 | 0.58 | 6.34 | -2.81 | 0.205 | 0/4/65/31 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75, mix |
+| MIX | 625 | 28.0 | 11.94 / -5.19 | 0.87 | -5.26 | 6.34 | -34.53 | -0.152 | 4/14/28/55 | win>80, cagr>20, cagr>=2x_nifty, calmar>=1.75, mix |
+
+Holdout 2010-15 (`ERA=early`): NOT opened. No book passed dev (pre-registered rule).
+
+Read:
+- No book comes near the gate. Best position win rate is 39% (SBMB); the gate asks for > 80%. These are low-win, right-tail systems by design
+  (the traders say so: stops at the day's low, profits from a few big moves), so the win gate alone rules the whole family out.
+- 3-5 day bursts (SB4, SBMB) lose about 0.6-0.8% per position after about 0.45% round-trip costs and run to -94..-98% drawdowns at 10% x 10 slots.
+  Losses are spread across thousands of trades: only 2 SB4 trades exceed +/-40%, carrying 1% of P&L, so this is not a split-artefact effect.
+- Event books held for weeks (SBEP, QMEP, MIX) have a positive or flat mean trade but CAGR 0-4% in dev against the Nifty's 14.6%.
+- Few signals in the strict books: QMEP 30 and JSHOT 50 positions in 8 years. Of 297 liquid >= 10% gap-ups in dev, the green-day proxy for
+  "holds the opening range high" removes 70%.
+- Bugs found and fixed before this table (tests added, each shown failing on the old code): a partial exit on an odd share count left one share
+  open forever and blocked the ticker; QMBO could enter with zero stop distance; gate booleans were written to JSON as the string "False".
+
+## Known biases and limits
+Survivorship (today's listings); daily bars for intraday rules (ORH, low of day: QMBO's day-t stop uses the final low, slightly optimistic);
+5.8% of liquid dev bars open exactly at the prior close, so yfinance NSE opens are suspect and gap rules (QMEP, gap stops) are affected;
+no catalyst, earnings, float or market-cap data (EP catalyst, Jeff Sun's float < 75M not applied); several thresholds UNVERIFIED (marked above);
+Jeff Sun's entry trigger, 3-stop exits and sizing are paywalled, so JSHOT tests his screen and hard rules, not his full method.
+
+## Variant count
+7 variants added here (6 published books + 1 mix). Running total about 179.
