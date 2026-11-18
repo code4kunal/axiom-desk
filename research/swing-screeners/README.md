@@ -103,3 +103,12 @@ Stop: low of t. Exit (UNVERIFIED): next open after the first close < SMA10. 10% 
 ## Tests
 `test_swing.py`: each signal and exit rule on synthetic bars (fires on the textbook case, does not fire when one condition is broken),
 leg merge for position win rate, mix check.
+
+## Variant 7: MIX, pre-registered 2026-11-18 after the dev results of 1-6, before any MIX code or run
+What dev showed (full table below): every 3-5 day burst book loses about 0.6-0.8% per trade after costs; the only books with a positive
+mean trade are the volume-surge event books held for weeks (SBEP +0.71%, carried by a fat right tail; QMEP +1.01%, n=30).
+QMEP's risk-based sizing kept drawdowns small; SBEP's fixed 10% slots with a 60-day hold did not (-61.6%).
+- Scan: Stockbee EP (c/c1 > 1.04, v > 3 x mean volume of t-50..t-1, v >= 300,000) plus Qullamaggie's neglect filter (c[t-1] <= 1.20 x c[t-127]).
+- Entry next open (Stockbee). Stop: low of day t (both). Exit: next open after the first close < SMA20 (Qullamaggie EP trail), no time stop.
+- Size: Qullamaggie, 0.5% equity risk per trade, cap 20% of equity, max 10 names.
+- One variant. Dev was used to choose it, so a dev pass alone proves nothing: it would need the 2010-15 holdout. Running total ~179.
