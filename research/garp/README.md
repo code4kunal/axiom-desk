@@ -89,3 +89,17 @@ Calendar: 2024 +35.5%, 2025 +4.7%, 2026 to Nov +7.4%. Dev rerun reproduced 41.73
 Read: relative edge held out of sample (CAGR and Calmar above the Nifty in both windows); absolute gate failed.
 For reference (other thread, same window): asset_only 15.7 / -8.3 / 1.89 - same CAGR at under half the drawdown.
 No rule change after this run.
+
+## Paper trading (basket.py), started 2026-11-18
+Frozen rules, no change allowed: `garp` (variant 2) and `half` (50% garp + 50% asset_trend).
+Run after the month's last session closes (after 15:45 IST):
+    .venv/bin/python basket.py                 # refreshes Screener pages older than 25 days into cache_live/ (~1-2 h)
+    .venv/bin/python basket.py --no-refresh    # reuse pages already cached
+Outputs in paper/: <asof>_garp.csv and <asof>_half.csv (name, weight, price, trade_as, shares for --capital),
+<asof>_screen.csv (every liquid name's screen values), log.csv (each basket's close-to-close return vs NIFTYBEES).
+Guards: drops sessions yfinance left mostly empty and today's bar before the close; exits without writing if more than
+2% of stocks have no price in the last 5 sessions (yfinance rate limits drop tickers silently).
+sp500 is a signal series (S&P 500 x USDINR), not a tradable price: hold it through an S&P 500 index fund.
+First basket: as of 2026-11-16, 1,115 liquid names, 69 picks. Check vs the backtest's 2026-11-13 screen: 50 shared;
+all 40 differences trace to the Sep-2026 quarter turning public on 2026-11-14 (qtr / TTM growth) or PEG crossing 2.
+Needs the strong-stock engine at $SSB (refine, fetch_assets, run) and data/indices/EQUITY_L.csv there.

@@ -38,13 +38,15 @@ def get(url):
     return r
 
 
-def main():
-    CACHE.mkdir(exist_ok=True)
-    tick = pd.read_csv(HERE / "universe.csv").ticker.str.removesuffix(".NS")
+def fetch_pages(symbols, cache=CACHE, max_age_days=None):
+    """Fetch each symbol's page into cache; skip pages newer than max_age_days (None: any age)."""
+    cache.mkdir(exist_ok=True)
     miss = []
-    for n, s in enumerate(tick):
-        out = CACHE / f"{s}.html"
-        if out.exists():
+    for n, s in enumerate(symbols):
+        out = cache / f"{s}.html"
+        if out.exists() and (
+            max_age_days is None or time.time() - out.stat().st_mtime < max_age_days * 86400
+        ):
             continue
         base = f"https://www.screener.in/company/{quote(s, safe='')}/"
         r = get(base + "consolidated/")
@@ -59,6 +61,12 @@ def main():
         out.write_text(f"<!--kind:{kind}-->\n" + html)
         if n % 50 == 0:
             print(n, s, kind, flush=True)
+    return miss
+
+
+def main():
+    tick = pd.read_csv(HERE / "universe.csv").ticker.str.removesuffix(".NS")
+    miss = fetch_pages(tick)
     pd.DataFrame(miss, columns=["symbol", "status"]).to_csv(HERE / "fetch_missing.csv", index=False)
     print("done", len(tick), "missing", len(miss), file=sys.stderr)
 
