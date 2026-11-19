@@ -113,6 +113,46 @@ QMEP's risk-based sizing kept drawdowns small; SBEP's fixed 10% slots with a 60-
 - Size: Qullamaggie, 0.5% equity risk per trade, cap 20% of equity, max 10 names.
 - One variant. Dev was used to choose it, so a dev pass alone proves nothing: it would need the 2010-15 holdout. Running total ~179.
 
+## Variants 8-12 and the momentum gate, pre-registered 2026-11-19 after a testbed audit, before any code or run
+Audit of the dev trade logs (variants 1-7) found two testbed biases, both against the books:
+- QMBO books the worst intraday order. 212 of 658 dev trades (32%) were stopped on the entry day at -6.44% on average; 95% of those
+  days opened below the pivot, so the low most likely came before the breakout and the stop was never live. (The limits note below
+  called this "slightly optimistic"; for the cap case it is pessimistic.)
+- Stockbee books enter one day late. His rule is "I enter on first day of range expansion" (sourced above); variants 1-3 bought the next
+  open, which sat on average +0.77% (SB4), +0.67% (SBMB), +0.57% (SBEP) above the signal close.
+- Also measured on dev (so variant 12 below is chosen with dev in view): MIX trades signalled with Nifty in an uptrend averaged +1.22%
+  (n=740), the rest -0.76% (n=772).
+
+Variants (each identical to its parent except the line given):
+- 8 SB4C, 9 SBMBC, 10 SBEPC: entry at the close of signal day t (daily proxy for buying on the breakout day). Stop low of t, exits unchanged.
+- 11 QMBOB (best-order bound): on a day that opens below the pivot, assume the low printed before the breakout. Stop = max(low of t, entry x (1 - ADR20)).
+  Stopped on day t only if the close of t is below that stop (the close is certainly after the entry). Days that open at or above the pivot keep
+  the worst-order rule. This is an upper bound on QMBO; if it fails, QMBO fails on daily data.
+- 12 MIXR: MIX plus a Nifty trend filter: on day t, NIFTYBEES close > its SMA50 and SMA50 > SMA50 ten bars earlier. Market-trend filters are
+  common practice for both traders, but no quote is in hand: UNVERIFIED.
+
+Momentum gate (user decision 2026-11-19, applies to every swing book here, 1-12): the win > 80% test is dropped for this family, which wins on
+payoff, not hit rate. Replaced by mean position return after costs > 0. Kept: CAGR > 20% and >= 2x NIFTYBEES CAGR, Calmar >= 1.75, L/M/S mix.
+Variants 1-7 are re-scored under this gate from their existing dev trades; nothing about them is re-run.
+
+Holdout: a book that passes the momentum gate in dev gets one `ERA=early` (2010-15) run, scored on the same gate, before any further change.
+Running total: 5 variants added, about 184.
+
+## Variant 13: PYR (trade management), pre-registered 2026-11-19 while 8-12 were running, before any of their results were seen
+User brief 2026-11-19: small losers, large winners, book small profits, top up winners while the trend is hot.
+- Scan and entry: MIXR (variant 12) signal on day t, buy at the next open.
+- Small losers: initial stop = max(low of t, entry x (1 - ADR20 of t)), so the loss is capped at about 1 ADR (Qullamaggie: "stop should
+  not be wider than the ATR or ADR"). Skip if entry <= stop. Stop fills as in the daily-bar conventions.
+- Book small profits: when the high reaches entry + 1R (R = entry - initial stop), sell 1/3 at max(open, entry + 1R); stop on the rest
+  moves to entry (breakeven). Same bar as a stop: the stop is taken first.
+- Top up winners (only after the 1/3 is booked): when a close is a new 20-session closing high and above SMA10, buy 0.5 x the initial
+  share count at the next open, unless that open is at or below the stop. At most 2 adds, at least 5 sessions apart. After each add the
+  stop on the whole position rises to the lowest low of the last 5 sessions (never lowered). Each add is capped so the position stays
+  <= 30% of equity, and by cash.
+- Large winners: everything left exits at the next open after the first close below SMA20. No time stop.
+- Size: 0.5% equity risk on the initial unit, cap 20% of equity, max 10 names. Position win rate and return count the adds.
+- Gate: the momentum gate above. Running total: 6 variants added, about 185.
+
 ## Results (run 2026-11-18, `python swing.py`; metrics in `results/metrics_main.json`) - every book FAILS the gate in dev
 
 ### Dev 2016-01-01 to 2023-12-31
@@ -150,6 +190,26 @@ Read:
 - Bugs found and fixed before this table (tests added, each shown failing on the old code): a partial exit on an odd share count left one share
   open forever and blocked the ticker; QMBO could enter with zero stop distance; gate booleans were written to JSON as the string "False".
 
+## Results, variants 8-12 and the re-score (run 2026-11-19, `python swing.py SB4C SBMBC SBEPC QMBOB MIXR`, log `results/run_8_12.log`)
+Momentum gate (mean position return > 0, CAGR > 20% and >= 2x Nifty, Calmar >= 1.75, L/M/S mix). Dev 2016-23, Nifty CAGR 14.63%.
+
+| Book | Fixes | Win % | Mean ret % | CAGR % | Max DD % | Calmar | Gate |
+|---|---|---|---|---|---|---|---|
+| SB4C | SB4 entry at signal close | 41.1 | -0.07 | -6.91 | -73.6 | -0.09 | FAIL |
+| SBMBC | SBMB entry at signal close | 42.5 | -0.03 | -3.88 | -69.2 | -0.06 | FAIL |
+| SBEPC | SBEP entry at signal close | 28.6 | +2.03 | +12.73 | -53.4 | 0.24 | FAIL |
+| QMBOB | QMBO best intraday order (upper bound) | 35.6 | +0.38 | +7.90 | -14.6 | 0.54 | FAIL (mix too) |
+| MIXR | MIX + Nifty trend filter | 34.5 | +1.01 | +9.76 | -43.3 | 0.23 | FAIL |
+
+Re-scored under the momentum gate from their saved dev trades, 1-7 still all fail: SBEP, QMEP and MIX now clear mean return > 0, but none
+clears CAGR > 20%, 2x Nifty or Calmar. Spent window 2024-26 (information only): all five negative, best QMBOB -1.64% vs Nifty +6.34%.
+PYR (variant 13, run `python swing.py PYR`, log `results/run_13.log`): win 27.4%, mean ret -1.62%, CAGR -9.64%, max DD -67.7%, Calmar -0.14:
+FAIL, and worse than its parent MIXR (+9.76%). 1,310 of 1,637 positions (80%) ended on the stop; avg win +5.4%, avg loss -4.3%, payoff 1.26.
+The 1-ADR stop sits inside the normal range of a stock that just gapped 4%+ on 3x volume, so most trades are shaken out before the trend
+starts; the 1/3 booked at +1R then trims the few that do run. Spent 2024-26: -6.15% vs Nifty +6.34%.
+Read: the two testbed fixes were real and large (SB4 -37.8% -> -6.9% CAGR; QMBO -4.0% -> +7.9% at best), but they move these books from
+losing to roughly flat-to-index, not to an edge. No holdout opened.
+
 ## Known biases and limits
 Survivorship (today's listings); daily bars for intraday rules (ORH, low of day: QMBO's day-t stop uses the final low, slightly optimistic);
 5.8% of liquid dev bars open exactly at the prior close, so yfinance NSE opens are suspect and gap rules (QMEP, gap stops) are affected;
@@ -157,4 +217,4 @@ no catalyst, earnings, float or market-cap data (EP catalyst, Jeff Sun's float <
 Jeff Sun's entry trigger, 3-stop exits and sizing are paywalled, so JSHOT tests his screen and hard rules, not his full method.
 
 ## Variant count
-7 variants added here (6 published books + 1 mix). Running total about 179.
+13 variants added here (6 published books, MIX, 5 testbed fixes / regime filter, PYR). Running total about 185.

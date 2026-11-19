@@ -74,6 +74,43 @@ def run_exit(op, lo, cl, e, entry, stop, first_check, hold=None, trail=None, hal
     return [*legs, (len(cl) - 1, cl[-1], frac, "open_at_end")]
 
 
+def run_pyr(op, hi, lo, cl, e, entry, stop, sma10, sma20, max_adds=2, gap=5):
+    """Variant 13 legs: 1/3 off at +1R then breakeven, up to 2 adds of 0.5x on new 20-session
+    closing highs above SMA10 (frac < 0 is a buy), SMA20 trail on the rest. README has the rules.
+    """
+    one_r = entry + (entry - stop)
+    legs, booked, adds, last_add, pending, add_next = [], False, 0, -(10**9), None, False
+    for b in range(e, len(cl)):
+        if pending:
+            return [*legs, (b, op[b], 1.0, pending)]
+        if add_next:
+            add_next = False
+            if op[b] > stop:
+                legs.append((b, op[b], -0.5, "add"))
+                adds, last_add = adds + 1, b
+                stop = max(stop, lo[max(b - 5, 0) : b].min())
+        if b > e and op[b] <= stop:
+            return [*legs, (b, op[b], 1.0, "stop")]
+        if lo[b] <= stop:
+            return [*legs, (b, stop, 1.0, "stop")]
+        if not booked and hi[b] >= one_r:
+            legs.append((b, max(op[b], one_r), 1 / 3, "partial"))
+            booked, stop = True, max(stop, entry)
+        if cl[b] < sma20[b]:
+            pending = "trail"
+            continue
+        if (
+            booked
+            and adds < max_adds
+            and b + 1 - last_add >= gap
+            and b >= 20
+            and cl[b] > cl[b - 20 : b].max()
+            and cl[b] > sma10[b]
+        ):
+            add_next = True
+    return [*legs, (len(cl) - 1, cl[-1], 1.0, "open_at_end")]
+
+
 # ---------------------------------------------------------------- signal rules
 # Each rule takes per-ticker arrays (o, h, lo, c, v as float numpy) and returns a boolean
 # array over signal bars t. Conditions dated t-1 use lag(); README gives the exact rules.
@@ -111,6 +148,11 @@ def mix_ep(a):
     """Variant 7: Stockbee EP scan plus Qullamaggie's no-prior-rally filter."""
     c = a["c"]
     return sbep(a) & (lag(c) <= 1.20 * lag(c, 127))
+
+
+def mixr(a):
+    """Variant 12: MIX only while Nifty trends up (close > SMA50, SMA50 rising over 10 bars)."""
+    return mix_ep(a) & a["regime"]
 
 
 def jshot(a):
@@ -176,6 +218,12 @@ BOOKS = {
     "QMEP": (qmep, "close", dict(trail="sma20"), "risk"),
     "JSHOT": (jshot, "close", dict(trail="sma10"), "fixed"),
     "MIX": (mix_ep, "next_open", dict(trail="sma20"), "risk"),
+    "SB4C": (sb4, "close", dict(hold=5), "fixed"),
+    "SBMBC": (sbmb, "close", dict(hold=5), "fixed"),
+    "SBEPC": (sbep, "close", dict(hold=60), "fixed"),
+    "QMBOB": (None, "stop_at_pivot", dict(trail="sma10", half_at=3), "risk"),
+    "MIXR": (mixr, "next_open", dict(trail="sma20"), "risk"),
+    "PYR": (mixr, "next_open", {}, "risk"),
 }
 
 
@@ -188,6 +236,11 @@ def arrays(P, tk):
     a["rs"] = P["rs_rank"][tk][m].to_numpy(float)
     a["sma10"], a["sma20"] = sma(a["c"], 10), sma(a["c"], 20)
     a["adr20"] = sma(a["h"] / a["l"] - 1, 20)
+    b = P["bench"]
+    s50 = b.rolling(50).mean()
+    a["regime"] = (
+        ((b > s50) & (s50 > s50.shift(10))).reindex(a["dates"], fill_value=False).to_numpy(bool)
+    )
     return a
 
 
@@ -203,13 +256,19 @@ def book_trades(a, book):
     for t in range(252, n - 1):
         if t <= busy or not a["ok"][t]:
             continue
-        if book == "QMBO":
+        if book in ("QMBO", "QMBOB"):
             H = qmbo_setup(a, t)
             if H is None or h[t] < H:
                 continue
             e, entry = t, max(o[t], H)
             cap = entry * (1 - a["adr20"][t - 1])
-            if lo[t] < cap:
+            if book == "QMBOB" and o[t] < H:  # best order: the low printed before the breakout
+                stop = max(lo[t], cap)
+                if c[t] < stop:  # the close is after the entry, so the stop was hit
+                    legs = [(t, stop, 1.0, "stop")]
+                else:
+                    legs = run_exit(o, lo, c, e, entry, stop, t + 1, trail=trail, **kw)
+            elif lo[t] < cap:
                 stop, legs = cap, [(t, cap, 1.0, "stop")]
             elif lo[t] >= entry:
                 continue  # no stop distance
@@ -222,9 +281,14 @@ def book_trades(a, book):
                 continue
             stop = lo[t]
             e, entry = (t + 1, o[t + 1]) if entry_kind == "next_open" else (t, c[t])
+            if book == "PYR":
+                stop = max(stop, entry * (1 - a["adr20"][t]))  # loss capped at about 1 ADR
             if entry <= stop:
                 continue
-            legs = run_exit(o, lo, c, e, entry, stop, t + 1, trail=trail, **kw)
+            if book == "PYR":
+                legs = run_pyr(o, h, lo, c, e, entry, stop, a["sma10"], a["sma20"])
+            else:
+                legs = run_exit(o, lo, c, e, entry, stop, t + 1, trail=trail, **kw)
             rs = a["rs"][t]
         busy = legs[-1][0]
         out.append(dict(t=t, e=e, entry=entry, stop=stop, legs=legs, rs=rs))
@@ -262,7 +326,17 @@ def signals(P, book):
 
 
 def portfolio(
-    P, sig, start, end, sizing="fixed", max_pos=10, weight=0.10, risk=0.005, cap=0.20, max_new=None
+    P,
+    sig,
+    start,
+    end,
+    sizing="fixed",
+    max_pos=10,
+    weight=0.10,
+    risk=0.005,
+    cap=0.20,
+    max_new=None,
+    add_cap=0.30,
 ):
     """dip.portfolio with partial-exit legs and risk-based sizing; one trade row per position."""
     cfg = run.MARKETS["india"]
@@ -294,6 +368,16 @@ def portfolio(
                     continue
                 if why == "open_at_end" and d == dates[-1]:
                     continue  # still open on the last session: marked, not closed
+                if frac < 0:  # pyramid add: buy, capped by position size and cash
+                    fill = px * (1 + cfg["slip"])
+                    room = max(add_cap * eq_prev - pos["left"] * c.at[d, tk], 0.0)
+                    q = min(np.floor(pos["qty"] * -frac), np.floor(min(room, cash / 1.002) / fill))
+                    if q >= 1:
+                        cost = q * fill + cfg["fees"]("buy", q * fill)
+                        cash -= cost
+                        pos["left"] += q
+                        pos["cost"] += cost
+                    continue
                 q = pos["left"] if k == len(legs) - 1 else np.floor(pos["qty"] * frac)
                 f = px * (1 - cfg["slip"])
                 net = q * f - cfg["fees"]("sell", q * f)
@@ -327,7 +411,7 @@ def mix(tr):
 
 def gate(s, mix_ok):
     g = {
-        "win>80": (s["win_rate_pct"] or 0) > 80,
+        "mean_ret>0": (s["mean_ret_pct"] or 0) > 0,  # momentum gate 2026-11-19: replaces win > 80
         "cagr>20": s["cagr_pct"] > 20,
         "cagr>=2x_nifty": s["cagr_pct"] >= 2 * s["bench_cagr_pct"],
         "calmar>=1.75": (s["calmar"] or 0) >= 1.75,
@@ -344,6 +428,7 @@ def evaluate(P, book, sig, window, sizing=None, max_new=None):
     s = dip.stats(eq, tr, P["bench"])
     share, ok = mix(tr)
     n_sig = int(((sig.entry_date >= a) & (sig.entry_date <= b)).sum()) if len(sig) else 0
+    s["mean_ret_pct"] = round(float(tr.ret_pct.mean()), 3) if len(tr) else None
     s.update(mix=share, gate=gate(s, ok), signals=n_sig)
     s["pass"] = all(s["gate"].values())
     return s, eq, tr
@@ -353,6 +438,7 @@ KEYS = (
     "signals",
     "trades",
     "win_rate_pct",
+    "mean_ret_pct",
     "cagr_pct",
     "max_dd_pct",
     "calmar",
