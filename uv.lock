@@ -13,6 +13,7 @@ members = [
     "axiom-chartmath",
     "axiom-core",
     "axiom-desk",
+    "axiom-quant",
 ]
 
 [[package]]
@@ -91,6 +92,7 @@ dependencies = [
     { name = "axiom-api" },
     { name = "axiom-chartmath" },
     { name = "axiom-core" },
+    { name = "axiom-quant" },
 ]
 
 [package.dev-dependencies]
@@ -105,6 +107,7 @@ requires-dist = [
     { name = "axiom-api", editable = "services/api" },
     { name = "axiom-chartmath", editable = "packages/chartmath" },
     { name = "axiom-core", editable = "packages/core" },
+    { name = "axiom-quant", editable = "packages/quant" },
 ]
 
 [package.metadata.requires-dev]
@@ -113,6 +116,11 @@ dev = [
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.6" },
 ]
+
+[[package]]
+name = "axiom-quant"
+version = "0.1.0"
+source = { editable = "packages/quant" }
 
 [[package]]
 name = "cffi"
