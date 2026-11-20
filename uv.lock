@@ -12,6 +12,7 @@ members = [
     "axiom-api",
     "axiom-chartmath",
     "axiom-core",
+    "axiom-data",
     "axiom-desk",
     "axiom-quant",
 ]
@@ -85,6 +86,11 @@ dependencies = [
 requires-dist = [{ name = "pydantic", specifier = ">=2.8" }]
 
 [[package]]
+name = "axiom-data"
+version = "0.1.0"
+source = { editable = "packages/data" }
+
+[[package]]
 name = "axiom-desk"
 version = "0.1.0"
 source = { virtual = "." }
@@ -92,6 +98,7 @@ dependencies = [
     { name = "axiom-api" },
     { name = "axiom-chartmath" },
     { name = "axiom-core" },
+    { name = "axiom-data" },
     { name = "axiom-quant" },
 ]
 
@@ -107,6 +114,7 @@ requires-dist = [
     { name = "axiom-api", editable = "services/api" },
     { name = "axiom-chartmath", editable = "packages/chartmath" },
     { name = "axiom-core", editable = "packages/core" },
+    { name = "axiom-data", editable = "packages/data" },
     { name = "axiom-quant", editable = "packages/quant" },
 ]
 

@@ -2,7 +2,7 @@
 name = "axiom-desk"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
-dependencies = ["axiom-core", "axiom-api", "axiom-chartmath", "axiom-quant"]
+dependencies = ["axiom-core", "axiom-api", "axiom-chartmath", "axiom-quant", "axiom-data"]
 
 [dependency-groups]
 dev = [
@@ -21,9 +21,10 @@ axiom-core = { workspace = true }
 axiom-api = { workspace = true }
 axiom-chartmath = { workspace = true }
 axiom-quant = { workspace = true }
+axiom-data = { workspace = true }
 
 [tool.uv.workspace]
-members = ["packages/core", "packages/chartmath", "packages/quant", "services/api"]
+members = ["packages/core", "packages/chartmath", "packages/quant", "packages/data", "services/api"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages", "tools", "services"]
