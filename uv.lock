@@ -14,6 +14,8 @@ members = [
     "axiom-core",
     "axiom-data",
     "axiom-desk",
+    "axiom-monitor",
+    "axiom-options",
     "axiom-quant",
 ]
 
@@ -99,6 +101,8 @@ dependencies = [
     { name = "axiom-chartmath" },
     { name = "axiom-core" },
     { name = "axiom-data" },
+    { name = "axiom-monitor" },
+    { name = "axiom-options" },
     { name = "axiom-quant" },
 ]
 
@@ -115,6 +119,8 @@ requires-dist = [
     { name = "axiom-chartmath", editable = "packages/chartmath" },
     { name = "axiom-core", editable = "packages/core" },
     { name = "axiom-data", editable = "packages/data" },
+    { name = "axiom-monitor", editable = "services/monitor" },
+    { name = "axiom-options", editable = "packages/options" },
     { name = "axiom-quant", editable = "packages/quant" },
 ]
 
@@ -124,6 +130,28 @@ dev = [
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.6" },
 ]
+
+[[package]]
+name = "axiom-monitor"
+version = "0.1.0"
+source = { editable = "services/monitor" }
+dependencies = [
+    { name = "axiom-data" },
+    { name = "axiom-options" },
+    { name = "axiom-quant" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "axiom-data", editable = "packages/data" },
+    { name = "axiom-options", editable = "packages/options" },
+    { name = "axiom-quant", editable = "packages/quant" },
+]
+
+[[package]]
+name = "axiom-options"
+version = "0.1.0"
+source = { editable = "packages/options" }
 
 [[package]]
 name = "axiom-quant"

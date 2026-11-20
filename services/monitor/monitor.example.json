@@ -1,0 +1,8 @@
+{
+  "rate": 0.065,
+  "underlyings": [
+    {"name": "NIFTY", "scrip": 13, "seg": "IDX_I", "instrument": "INDEX", "strike_step": 50, "watch_nearest_expiry": true}
+  ],
+  "limits": {"max_loss": 25000, "max_abs_delta": 150, "max_abs_gamma": 5, "escalation": 1.5},
+  "low_quality_spread": 0.2
+}
