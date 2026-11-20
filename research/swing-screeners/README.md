@@ -153,6 +153,16 @@ User brief 2026-11-19: small losers, large winners, book small profits, top up w
 - Size: 0.5% equity risk on the initial unit, cap 20% of equity, max 10 names. Position win rate and return count the adds.
 - Gate: the momentum gate above. Running total: 6 variants added, about 185.
 
+## Variants 14-17: +5% then EMA20 exit, pre-registered 2026-11-19 after the results of 8-13, before any code or run
+User brief 2026-11-19: once a trade is more than 5% up, close it only on a daily close below the 20 EMA.
+- Arming: the first close >= entry x 1.05 arms the trade. From that close on, the parent's time stop and trail no longer apply; the
+  position exits at the next open after the first close below EMA20 (EMA of closes, span 20, adjust=False). The initial stop (low of t)
+  stays live throughout; it is not moved.
+- Before arming, the parent's exits are unchanged.
+- Applied to the four parents with a time stop or trail and a positive or near-flat dev result: 14 SB4CE (SB4C), 15 SBMBCE (SBMBC),
+  16 SBEPCE (SBEPC), 17 MIXRE (MIXR). Entry, stop, size, gate unchanged (momentum gate).
+- Dev was used to choose the parents, so a dev pass needs the 2010-15 holdout. Running total: 10 variants added, about 189.
+
 ## Results (run 2026-11-18, `python swing.py`; metrics in `results/metrics_main.json`) - every book FAILS the gate in dev
 
 ### Dev 2016-01-01 to 2023-12-31
@@ -210,6 +220,21 @@ starts; the 1/3 booked at +1R then trims the few that do run. Spent 2024-26: -6.
 Read: the two testbed fixes were real and large (SB4 -37.8% -> -6.9% CAGR; QMBO -4.0% -> +7.9% at best), but they move these books from
 losing to roughly flat-to-index, not to an edge. No holdout opened.
 
+## Results, variants 14-17 (+5% then EMA20 exit; run 2026-11-19, `python swing.py SB4CE SBMBCE SBEPCE MIXRE`, log `results/run_14_17.log`)
+Dev 2016-23, Nifty 14.63%. Parent in brackets.
+
+| Book | Win % | Avg win | Avg loss | Mean ret % | CAGR % | Max DD % | Calmar | Gate |
+|---|---|---|---|---|---|---|---|---|
+| SB4CE | 35.6 (41.1) | +10.5 (+6.5) | -4.7 (-4.6) | +0.71 (-0.07) | +13.04 (-6.91) | -61.1 (-73.6) | 0.21 | FAIL |
+| SBMBCE | 37.6 (42.5) | +8.5 (+5.6) | -4.3 (-4.2) | +0.49 (-0.03) | +8.68 (-3.88) | -57.6 (-69.2) | 0.15 | FAIL |
+| SBEPCE | 38.3 (28.6) | +15.0 (+27.1) | -7.4 (-8.0) | +1.21 (+2.03) | +11.88 (+12.73) | -55.8 (-53.4) | 0.21 | FAIL |
+| MIXRE | 34.1 (34.5) | +13.5 (+13.0) | -5.2 (-5.3) | +1.16 (+1.01) | +9.62 (+9.76) | -39.6 (-43.3) | 0.24 | FAIL |
+
+Spent 2024-26 (Nifty +6.34%): SB4CE -8.28, SBMBCE -22.57, SBEPCE -12.51, MIXRE -0.04.
+Read: on the 5-day burst books the rule does what it is meant to: average winner +6.5% -> +10.5%, mean trade turns positive, SB4 goes from
+-6.9% to +13.0% CAGR. On SBEPC it cuts winners (EMA20 exits earlier than the 60-day hold: avg win +27% -> +15%), and on MIXR it is close to a
+no-op (SMA20 -> EMA20). None reaches the index in dev, drawdowns stay at -40% to -61%, and every book loses in 2024-26. No holdout opened.
+
 ## Known biases and limits
 Survivorship (today's listings); daily bars for intraday rules (ORH, low of day: QMBO's day-t stop uses the final low, slightly optimistic);
 5.8% of liquid dev bars open exactly at the prior close, so yfinance NSE opens are suspect and gap rules (QMEP, gap stops) are affected;
@@ -217,4 +242,4 @@ no catalyst, earnings, float or market-cap data (EP catalyst, Jeff Sun's float <
 Jeff Sun's entry trigger, 3-stop exits and sizing are paywalled, so JSHOT tests his screen and hard rules, not his full method.
 
 ## Variant count
-13 variants added here (6 published books, MIX, 5 testbed fixes / regime filter, PYR). Running total about 185.
+17 variants added here (6 published books, MIX, 5 testbed fixes / regime filter, PYR, 4 x +5%/EMA20 exit). Running total about 189.

@@ -358,3 +358,52 @@ def test_pyr_stop_capped_at_one_adr():
     a["regime"], a["ok"], a["rs"] = np.ones(len(c), bool), np.ones(len(c), bool), np.ones(len(c))
     p = next(x for x in swing.book_trades(a, "PYR") if x["t"] == 300)
     assert np.isclose(p["stop"], p["entry"] * (1 - a["adr20"][300])) and p["stop"] > 90.0
+
+
+def test_run_exit_arm_switches_to_ema_trail():
+    cl = np.array([100, 100, 103, 106, 108, 109, 110, 111, 104, 104.0])
+    op, lo = cl.copy(), cl * 0.99
+    ema = np.full(len(cl), 105.0)
+    # parent: 5-session time stop exits at the close of bar 5
+    assert swing.run_exit(op, lo, cl, 1, 100.0, 95.0, 2, hold=5) == [(5, 109.0, 1.0, "time")]
+    # armed at bar 3 (close 106 >= 105): time stop off, exit at the open after the close below EMA20
+    legs = swing.run_exit(op, lo, cl, 1, 100.0, 95.0, 2, hold=5, arm=0.05, arm_trail=ema)
+    assert legs == [(9, 104.0, 1.0, "trail_ema")]
+    # never reaches +5%: parent exit unchanged
+    flat = np.array([100, 100, 101, 102, 103, 104, 104, 104, 104, 104.0])
+    assert swing.run_exit(
+        flat, flat * 0.99, flat, 1, 100.0, 95.0, 2, hold=5, arm=0.05, arm_trail=ema
+    ) == [(5, 104.0, 1.0, "time")]
+    # armed trade still respects the initial stop
+    lo2 = lo.copy()
+    lo2[6] = 94.0
+    assert swing.run_exit(op, lo2, cl, 1, 100.0, 95.0, 2, hold=5, arm=0.05, arm_trail=ema)[-1] == (
+        6,
+        95.0,
+        1.0,
+        "stop",
+    )
+    # trail parent: the SMA trail is replaced by the EMA once armed
+    sma_line = np.full(len(cl), 0.0)
+    sma_line[6] = 200.0  # would fire on bar 6 if still active
+    assert swing.run_exit(
+        op, lo, cl, 1, 100.0, 95.0, 2, trail=sma_line, arm=0.05, arm_trail=ema
+    ) == [(9, 104.0, 1.0, "trail_ema")]
+
+
+def test_ema_and_arm_books_match_parents():
+    x = np.array([10.0, 20.0, 30.0])
+    k = 2 / 21
+    assert np.allclose(swing.ema(x, 20), [10.0, 10 + k * 10, (10 + k * 10) * (1 - k) + k * 30])
+    d = pd.bdate_range("2019-01-01", periods=30)
+    px = pd.DataFrame({"A": np.r_[np.full(29, 50.0), 80.0]}, index=d)
+    P = {f: px for f in ("o", "h", "l", "c", "v")}
+    P.update(ok=px > 0, rs_rank=px, bench=px["A"])
+    assert np.isclose(swing.arrays(P, "A")["ema20"][-1], 50 + 30 * k)
+    armed = [b for b, spec in swing.BOOKS.items() if "arm" in spec[2]]
+    assert sorted(armed) == ["MIXRE", "SB4CE", "SBEPCE", "SBMBCE"]
+    for b in armed:
+        rule, entry, ex, size = swing.BOOKS[b]
+        prule, pentry, pex, psize = swing.BOOKS[b[:-1]]
+        assert (rule, entry, size) == (prule, pentry, psize)
+        assert ex == {**pex, "arm": 0.05, "arm_trail": "ema20"}

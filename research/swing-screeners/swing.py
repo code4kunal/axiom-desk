@@ -38,6 +38,10 @@ def sma(x, n):
     return pd.Series(x).rolling(n).mean().to_numpy()
 
 
+def ema(x, n):
+    return pd.Series(x).ewm(span=n, adjust=False).mean().to_numpy()
+
+
 def lag(x, k=1):
     out = np.full(len(x), np.nan)
     out[k:] = x[:-k]
@@ -47,15 +51,29 @@ def lag(x, k=1):
 # ---------------------------------------------------------------- exits
 
 
-def run_exit(op, lo, cl, e, entry, stop, first_check, hold=None, trail=None, half_at=None):
+def run_exit(
+    op,
+    lo,
+    cl,
+    e,
+    entry,
+    stop,
+    first_check,
+    hold=None,
+    trail=None,
+    half_at=None,
+    arm=None,
+    arm_trail=None,
+):
     """Legs [(bar, price, frac, reason)] for a long entered on bar e.
 
     Stops are checked from bar first_check: open <= stop fills at the open, else low <= stop
     fills at the stop. hold: time exit at the close of session e+hold-1. trail: exit at the
     next open after the first close below trail[b]. half_at: sell half at the close of bar
-    e+half_at, then move the stop on the rest to entry.
+    e+half_at, then move the stop on the rest to entry. arm: from the first close >= entry x
+    (1 + arm), hold and trail give way to an exit at the next open after a close < arm_trail[b].
     """
-    legs, frac, pending = [], 1.0, None
+    legs, frac, pending, armed = [], 1.0, None, False
     for b in range(e, len(cl)):
         if pending:
             return [*legs, (b, op[b], frac, pending)]
@@ -67,10 +85,12 @@ def run_exit(op, lo, cl, e, entry, stop, first_check, hold=None, trail=None, hal
         if half_at is not None and b == e + half_at and frac == 1.0:
             legs.append((b, cl[b], 0.5, "partial"))
             frac, stop = 0.5, max(stop, entry)
+        if arm is not None and not armed and cl[b] >= entry * (1 + arm):
+            armed, hold, trail = True, None, arm_trail
         if hold is not None and b - e + 1 >= hold:
             return [*legs, (b, cl[b], frac, "time")]
         if trail is not None and b >= first_check and cl[b] < trail[b]:
-            pending = "trail"
+            pending = "trail_ema" if armed else "trail"
     return [*legs, (len(cl) - 1, cl[-1], frac, "open_at_end")]
 
 
@@ -224,6 +244,10 @@ BOOKS = {
     "QMBOB": (None, "stop_at_pivot", dict(trail="sma10", half_at=3), "risk"),
     "MIXR": (mixr, "next_open", dict(trail="sma20"), "risk"),
     "PYR": (mixr, "next_open", {}, "risk"),
+    "SB4CE": (sb4, "close", dict(hold=5, arm=0.05, arm_trail="ema20"), "fixed"),
+    "SBMBCE": (sbmb, "close", dict(hold=5, arm=0.05, arm_trail="ema20"), "fixed"),
+    "SBEPCE": (sbep, "close", dict(hold=60, arm=0.05, arm_trail="ema20"), "fixed"),
+    "MIXRE": (mixr, "next_open", dict(trail="sma20", arm=0.05, arm_trail="ema20"), "risk"),
 }
 
 
@@ -235,6 +259,7 @@ def arrays(P, tk):
     a["ok"] = P["ok"][tk][m].to_numpy(bool)
     a["rs"] = P["rs_rank"][tk][m].to_numpy(float)
     a["sma10"], a["sma20"] = sma(a["c"], 10), sma(a["c"], 20)
+    a["ema20"] = ema(a["c"], 20)
     a["adr20"] = sma(a["h"] / a["l"] - 1, 20)
     b = P["bench"]
     s50 = b.rolling(50).mean()
@@ -249,7 +274,7 @@ def book_trades(a, book):
     rule, entry_kind, ex, _ = BOOKS[book]
     o, h, lo, c = a["o"], a["h"], a["l"], a["c"]
     trail = a[ex["trail"]] if "trail" in ex else None
-    kw = {k: v for k, v in ex.items() if k != "trail"}
+    kw = {k: (a[v] if k == "arm_trail" else v) for k, v in ex.items() if k != "trail"}
     n, out, busy = len(c), [], -1
     with np.errstate(divide="ignore", invalid="ignore"):
         fire = rule(a) if rule else None
