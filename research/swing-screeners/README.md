@@ -163,6 +163,25 @@ User brief 2026-11-19: once a trade is more than 5% up, close it only on a daily
   16 SBEPCE (SBEPC), 17 MIXRE (MIXR). Entry, stop, size, gate unchanged (momentum gate).
 - Dev was used to choose the parents, so a dev pass needs the 2010-15 holdout. Running total: 10 variants added, about 189.
 
+## Variants 18-21: Kalman Trend Levels as a "no momentum" gate, pre-registered 2026-11-20 after the results of 14-17, before any code or run
+User brief 2026-11-20: use Kalman Trend Levels [BigBeluga] to find when not to trade momentum.
+- Source: [TradingView DZo2pzhg](https://www.tradingview.com/script/DZo2pzhg-Kalman-Trend-Levels-BigBeluga/) (open source,
+  CC BY-NC-SA 4.0; personal research only). The Pine was read from the mirror at
+  [indie-script.github.io](https://indie-script.github.io/indicators/KalmanFilter%20lite); that it matches TradingView's current version is UNVERIFIED.
+- Filter, as published: `estimate` starts at the previous close; each bar `gain = P / (P + 0.01*L)`, `estimate += gain * (close - estimate)`,
+  `P = (1 - gain) * P + 0.1 / L`, P starts at 1. Short L = 50, long L = 150 (defaults). Trend up = short > long. The ATR boxes, labels and
+  retest marks are drawing only and not used.
+- Note: P converges to a constant whatever the prices, so the filter becomes a fixed-weight EMA (gain about 0.061 for L = 50, about
+  0.021 for L = 150, roughly EMA 32 vs EMA 95 of closes). This is a slow trend crossover, not an adaptive filter.
+- Gates, read at the signal-day close t (no look-ahead), applied to entries only (exits unchanged):
+  - KN, market: NIFTYBEES short Kalman > long Kalman. No new momentum entries while the Nifty trend is down.
+  - KS, stock: the stock's own short Kalman > long Kalman.
+- Books: 18 SB4CEKN, 19 SB4CEKS (parent SB4CE), 20 SBEPCEKN, 21 SBEPCEKS (parent SBEPCE). They are the two best dev parents without a
+  regime filter. MIXRE already has a Nifty filter and is left out. Entry, stop, size and gate are unchanged (momentum gate).
+- Also reported, information only and not a test: the parents' dev trades split by KN and KS state at the signal. This split is
+  ex post, so it can describe but cannot choose a rule.
+- Dev chose the parents, so a dev pass needs the 2010-15 holdout. Running total: 14 variants added, about 193.
+
 ## Results (run 2026-11-18, `python swing.py`; metrics in `results/metrics_main.json`) - every book FAILS the gate in dev
 
 ### Dev 2016-01-01 to 2023-12-31
@@ -235,6 +254,24 @@ Read: on the 5-day burst books the rule does what it is meant to: average winner
 -6.9% to +13.0% CAGR. On SBEPC it cuts winners (EMA20 exits earlier than the 60-day hold: avg win +27% -> +15%), and on MIXR it is close to a
 no-op (SMA20 -> EMA20). None reaches the index in dev, drawdowns stay at -40% to -61%, and every book loses in 2024-26. No holdout opened.
 
+## Results, variants 18-21 (Kalman Trend Levels gate; run 2026-11-20, `python swing.py SB4CEKN SB4CEKS SBEPCEKN SBEPCEKS`, log `results/run_18_21.log`)
+Dev 2016-23, Nifty 14.63%. Parent in brackets.
+
+| Book | Trades | Win % | Mean ret % | CAGR % | Max DD % | Calmar | Exposure % | Gate |
+|---|---|---|---|---|---|---|---|---|
+| SB4CEKN | 1703 (2230) | 34.2 | +0.85 (+0.71) | +12.45 (+13.04) | -56.7 (-61.1) | 0.22 | 70 (88) | FAIL |
+| SB4CEKS | 2118 (2230) | 35.5 | +0.92 (+0.71) | +18.86 (+13.04) | -61.2 (-61.1) | 0.31 | 87 (88) | FAIL |
+| SBEPCEKN | 849 (1075) | 37.3 | +1.91 (+1.21) | +17.53 (+11.88) | -43.6 (-55.8) | 0.40 | 75 (92) | FAIL |
+| SBEPCEKS | 966 (1075) | 36.7 | +1.86 (+1.21) | +15.50 (+11.88) | -40.1 (-55.8) | 0.39 | 87 (92) | FAIL |
+
+Spent 2024-26 (Nifty +6.34%), parent in brackets: SB4CEKN -3.37 (-8.28), SB4CEKS -7.18, SBEPCEKN -2.11 (-12.51), SBEPCEKS -13.60.
+Split of the parents' trades by state at the signal (information only, `python kalman_split.py`, log `results/kalman_split.log`), dev mean
+return per trade: SB4CE KS down -0.31% (245 trades) vs up +0.83%; SBEPCE KS down -0.40% (278) vs up +1.77%; KN down +0.53 / +0.66% vs up
++0.77 / +1.42%. In 2024-26 every state loses except as noted above.
+Read: both gates raise the mean trade and three of four raise CAGR, so "stock below its own Kalman trend" and "Nifty Kalman down" do mark
+worse momentum trades. The Nifty gate is the better risk-off switch: it cuts exposure about 18 points, drawdown 4-12 points, and most of the
+2024-26 loss. Neither turns a book into an edge: best dev CAGR 18.9% vs a 29.3% bar (2x Nifty), Calmar at most 0.40 vs 1.75. No holdout opened.
+
 ## Known biases and limits
 Survivorship (today's listings); daily bars for intraday rules (ORH, low of day: QMBO's day-t stop uses the final low, slightly optimistic);
 5.8% of liquid dev bars open exactly at the prior close, so yfinance NSE opens are suspect and gap rules (QMEP, gap stops) are affected;
@@ -242,4 +279,5 @@ no catalyst, earnings, float or market-cap data (EP catalyst, Jeff Sun's float <
 Jeff Sun's entry trigger, 3-stop exits and sizing are paywalled, so JSHOT tests his screen and hard rules, not his full method.
 
 ## Variant count
-17 variants added here (6 published books, MIX, 5 testbed fixes / regime filter, PYR, 4 x +5%/EMA20 exit). Running total about 189.
+21 variants added here (6 published books, MIX, 5 testbed fixes / regime filter, PYR, 4 x +5%/EMA20 exit, 4 x Kalman gate).
+Running total about 193.

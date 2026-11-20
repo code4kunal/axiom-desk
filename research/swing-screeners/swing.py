@@ -42,6 +42,27 @@ def ema(x, n):
     return pd.Series(x).ewm(span=n, adjust=False).mean().to_numpy()
 
 
+def kalman(x, length, R=0.01, Q=0.1):
+    """Kalman Trend Levels [BigBeluga] filter, Pine as published (README variants 18-21)."""
+    x = np.asarray(x, float)
+    out, est, p, r = np.full(len(x), np.nan), np.nan, 1.0, R * length
+    for i in range(len(x)):
+        if np.isnan(est) and i > 0:
+            est = x[i - 1]
+        g = p / (p + r)
+        est = est + g * (x[i] - est)
+        p = (1 - g) * p + Q / length
+        out[i] = est
+    return out
+
+
+def kal_up(x):
+    return kalman(x, 50) > kalman(x, 150)
+
+
+_KN = {}  # id(bench) -> Nifty Kalman trend, computed once per panel
+
+
 def lag(x, k=1):
     out = np.full(len(x), np.nan)
     out[k:] = x[:-k]
@@ -175,6 +196,10 @@ def mixr(a):
     return mix_ep(a) & a["regime"]
 
 
+def gated(rule, key):
+    return lambda a: rule(a) & a[key]
+
+
 def jshot(a):
     h, lo, c, v = a["h"], a["l"], a["c"], a["v"]
     atr = atr14(h, lo, c)
@@ -249,6 +274,9 @@ BOOKS = {
     "SBEPCE": (sbep, "close", dict(hold=60, arm=0.05, arm_trail="ema20"), "fixed"),
     "MIXRE": (mixr, "next_open", dict(trail="sma20", arm=0.05, arm_trail="ema20"), "risk"),
 }
+for _p in ("SB4CE", "SBEPCE"):
+    for _k in ("kn", "ks"):
+        BOOKS[_p + _k.upper()] = (gated(BOOKS[_p][0], _k), *BOOKS[_p][1:])
 
 
 def arrays(P, tk):
@@ -266,6 +294,12 @@ def arrays(P, tk):
     a["regime"] = (
         ((b > s50) & (s50 > s50.shift(10))).reindex(a["dates"], fill_value=False).to_numpy(bool)
     )
+    if id(b) not in _KN:
+        bb = b.dropna()
+        _KN.clear()
+        _KN[id(b)] = pd.Series(kal_up(bb.to_numpy()), bb.index)
+    a["kn"] = _KN[id(b)].reindex(a["dates"], fill_value=False).to_numpy(bool)
+    a["ks"] = kal_up(a["c"])
     return a
 
 

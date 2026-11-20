@@ -401,9 +401,55 @@ def test_ema_and_arm_books_match_parents():
     P.update(ok=px > 0, rs_rank=px, bench=px["A"])
     assert np.isclose(swing.arrays(P, "A")["ema20"][-1], 50 + 30 * k)
     armed = [b for b, spec in swing.BOOKS.items() if "arm" in spec[2]]
-    assert sorted(armed) == ["MIXRE", "SB4CE", "SBEPCE", "SBMBCE"]
-    for b in armed:
+    gated = ["SB4CEKN", "SB4CEKS", "SBEPCEKN", "SBEPCEKS"]  # 18-21, see test_kalman_gates
+    assert sorted(armed) == sorted(["MIXRE", "SB4CE", "SBEPCE", "SBMBCE", *gated])
+    for b in (b for b in armed if b not in gated):
         rule, entry, ex, size = swing.BOOKS[b]
         prule, pentry, pex, psize = swing.BOOKS[b[:-1]]
         assert (rule, entry, size) == (prule, pentry, psize)
         assert ex == {**pex, "arm": 0.05, "arm_trail": "ema20"}
+
+
+def test_kalman_matches_pine():
+    x = np.array([10.0, 20.0, 30.0])
+    k = swing.kalman(x, 50)
+    p1 = (1 - 1 / 1.5) * 1 + 0.1 / 50  # bar 0 updates P although the estimate is still na
+    g1 = p1 / (p1 + 0.5)
+    e1 = 10 + g1 * 10
+    p2 = (1 - g1) * p1 + 0.002
+    g2 = p2 / (p2 + 0.5)
+    assert np.isnan(k[0]) and np.allclose(k[1:], [e1, e1 + g2 * (30 - e1)])
+    # P converges whatever the data: a fixed-gain EMA, gain about 0.061 (L=50) and 0.021 (L=150)
+    for n, g in ((50, 0.0613), (150, 0.0209)):
+        y = swing.kalman(np.r_[np.zeros(2000), 1.0], n)
+        assert abs(y[-1] - g) < 1e-3
+    up = swing.kal_up(np.r_[np.linspace(100, 200, 400), np.linspace(200, 100, 400)])
+    assert up[300] and not up[-1] and not up[0]
+
+
+def test_kalman_gates():
+    d = pd.bdate_range("2015-01-01", periods=700)
+    bench = pd.Series(np.r_[np.linspace(100, 200, 400), np.linspace(200, 100, 300)], index=d)
+    px = pd.DataFrame({"A": np.full(700, 50.0)}, index=d)
+    close = pd.DataFrame({"A": bench.to_numpy()[::-1].copy()}, index=d)  # up 300, down 400
+    P = {f: px for f in ("o", "h", "l", "v")}
+    P.update(c=close, ok=px > 0, rs_rank=px, bench=bench.iloc[10:])  # bench starts 10 bars late
+    ar = swing.arrays(P, "A")
+    kn, ks = ar["kn"], ar["ks"]
+    assert np.array_equal(kn[10:], swing.kal_up(bench.to_numpy()[10:])) and not kn[:10].any()
+    assert kn[350] and not kn[-1]
+    assert np.array_equal(ks, swing.kal_up(close["A"].to_numpy())) and ks[250] and not ks[-1]
+    c = [100.0] * 260 + [105.0, 106, 107, 108, 109, 110, 111]
+    v = [2e5] * 259 + [1e5, 3e5] + [2e5] * 6
+    a = bars(c, v)
+    a["ok"], a["rs"] = np.ones(len(c), bool), np.ones(len(c))
+    a["ema20"] = swing.ema(a["c"], 20)
+    a["kn"], a["ks"] = np.ones(len(c), bool), np.ones(len(c), bool)
+    base = swing.book_trades(a, "SB4CE")
+    assert base and swing.book_trades(a, "SB4CEKN") == base == swing.book_trades(a, "SB4CEKS")
+    a["kn"][260] = False
+    assert swing.book_trades(a, "SB4CEKN") == [] and swing.book_trades(a, "SB4CEKS") == base
+    a["kn"][260], a["ks"][260] = True, False
+    assert swing.book_trades(a, "SB4CEKS") == [] and swing.book_trades(a, "SB4CEKN") == base
+    for b in ("SB4CEKN", "SB4CEKS", "SBEPCEKN", "SBEPCEKS"):
+        assert swing.BOOKS[b][1:] == swing.BOOKS[b[:-2]][1:]
