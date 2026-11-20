@@ -1,0 +1,75 @@
+# Swing paper forward test (n8n + Dhan)
+
+Paper-trades two swing books on NSE in the live market and posts every action to Telegram. **No orders are sent.**
+You act on the alerts yourself in Dhan, or just watch the scorecard.
+
+Why paper first: no swing book passed the backtest gate (research/swing-screeners/README.md). In dev 2016-23 the two books
+below made +13.0% (SB4CE) and +9.6% (MIXRE) CAGR against Nifty's 14.6%, with drawdowns of -61% and -40%, and both lost or
+were flat in 2024-26. A forward test is the only clean out-of-sample check left; treat it as a test, not a strategy.
+
+## Books (rules identical to the backtest; code reuses `swing.py`)
+
+| Book | Signal | Entry | Stop | Exit | Size |
+|---|---|---|---|---|---|
+| SB4CE | Stockbee 4% breakout: close/prev >= 1.04, volume > yesterday, volume > 100k | 15:20 last price, signal day | day low | 5-session time exit at the close; once a close is +5% or more, exit at the next open after a close below EMA20 | 10% of book equity, 10 slots |
+| MIXRE | Stockbee EP scan (+4%, volume > 3x 50-day average, >= 300k) + no 20% rally over 6 months + Nifty above a rising SMA50 | next open | day low | next open after a close below SMA20; EMA20 once +5% | 0.5% equity risk, cap 20%, 10 slots |
+
+Universe: every NSE EQ stock with price >= Rs 50, 20-day median traded value >= Rs 2 cr, 252 bars of history.
+Ties for slots go to the higher relative-strength rank. Costs: STT, stamp, exchange, GST, DP, 10 bp slippage each side.
+
+## Schedule (n8n, weekdays, IST)
+
+| Time | Job | Does |
+|---|---|---|
+| 09:20 | `open` | fills pending MIXRE entries at today's open (Dhan quote); skips any open at or below the stop |
+| 15:20 | `close` | SB4CE scan on today's bar so far (Dhan quotes), paper buys at the last price, lists SB4CE positions to sell at today's close |
+| 16:30 | `eod` | downloads final daily bars (yfinance), replays every open position through the backtest exit code, books closed trades, lists tomorrow's MIXRE entries |
+| Fri 18:00 | `report` | per-book win rate and mean return against the backtest |
+
+Exits are never stored: each EOD replays every open position from its entry bar with `swing.run_exit`, so the live exits
+are the backtested exits. State lives in `state/` (`ledger.csv` open and pending, `closed.csv` closed trades, `hist.pkl`).
+
+## Setup
+
+1. Dhan: enable the Data API on your account and generate an access token (web.dhan.co, profile, DhanHQ trading APIs).
+   Tokens expire; renew as Dhan requires.
+2. `cp env.sample .env` and fill in `DHAN_CLIENT_ID` and `DHAN_ACCESS_TOKEN`. `.env` is git-ignored.
+3. Build and start (from this folder):
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+4. Cache history once, outside 09:00-15:45 on a weekday (or any time at the weekend):
+
+   ```bash
+   docker compose exec swing python live.py bootstrap
+   ```
+
+5. Import the workflow into n8n:
+
+   ```bash
+   docker compose exec n8n n8n import:workflow --input=/workflows/swing-paper.json
+   ```
+
+6. Open http://localhost:5678, create the owner account, open the workflow, add a Telegram credential (bot token from
+   @BotFather) on the Telegram node, set its Chat ID, then activate the workflow.
+
+Run any job by hand: `docker compose exec swing python live.py report`.
+
+## Limits
+
+- The 15:20 bar is partial: volume is about 90-95% of the day's, so SB4CE fires slightly less often than in the backtest,
+  and the paper entry is the 15:20 price, not the close.
+- Daily history comes from yfinance (unofficial; NSE opens are suspect on about 6% of bars). Today's quotes come from Dhan.
+- The machine must be on and awake at 09:20, 15:20 and 16:30. A missed EOD is caught up by the next EOD replay, but a
+  missed 15:20 scan loses that day's SB4CE entries.
+- Shortcut: the backtest engine is mounted from the `magical-wiles-d22406` worktree (`SSB_HOST`); vendor it when that
+  branch merges.
+- Holidays: jobs detect a day with no trades and do nothing.
+- Under 30 closed trades per book the scorecard is noise; expect 6-8 weeks to reach that for SB4CE, longer for MIXRE.
+
+## Tests
+
+`python -m pytest -q test_live.py`: Dhan quote parsing, holiday detection, sizing, costs, slot picking, the three jobs
+end to end on a synthetic market with Dhan and yfinance stubbed, zero-risk skips, and the guards against partial bars.

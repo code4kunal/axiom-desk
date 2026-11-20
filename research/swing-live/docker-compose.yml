@@ -1,0 +1,30 @@
+services:
+  swing:
+    build: .
+    env_file: # DHAN_CLIENT_ID, DHAN_ACCESS_TOKEN, optional SWING_CAPITAL; see env.sample
+      - path: .env
+        required: false
+    environment:
+      SSB: /ssb
+    volumes:
+      - ..:/app/research:ro # swing-live + swing-screeners code
+      - ./state:/app/research/swing-live/state # ledger, closed trades, history cache
+      # shortcut: engine still lives in another worktree; set SSB_HOST in .env until it is merged
+      - ${SSB_HOST:?set SSB_HOST in .env}:/ssb:ro
+    restart: unless-stopped
+
+  n8n:
+    image: n8nio/n8n:2.48.6
+    ports:
+      - "127.0.0.1:5678:5678" # editor on this machine only
+    environment:
+      GENERIC_TIMEZONE: Asia/Kolkata
+      TZ: Asia/Kolkata
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n:/workflows:ro
+    depends_on: [swing]
+    restart: unless-stopped
+
+volumes:
+  n8n_data:
