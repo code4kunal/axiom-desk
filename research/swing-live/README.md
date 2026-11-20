@@ -29,33 +29,58 @@ Ties for slots go to the higher relative-strength rank. Costs: STT, stamp, excha
 Exits are never stored: each EOD replays every open position from its entry bar with `swing.run_exit`, so the live exits
 are the backtested exits. State lives in `state/` (`ledger.csv` open and pending, `closed.csv` closed trades, `hist.pkl`).
 
-## Setup
+## Setup: one n8n for this and the options monitor
 
-1. Dhan: enable the Data API on your account and generate an access token (web.dhan.co, profile, DhanHQ trading APIs).
-   Tokens expire; renew as Dhan requires.
-2. `cp env.sample .env` and fill in `DHAN_CLIENT_ID` and `DHAN_ACCESS_TOKEN`. `.env` is git-ignored.
-3. Build and start (from this folder):
+One n8n on the host runs both workflows: this one and `services/monitor/n8n-workflow.json` (axiom-monitor, branch
+`claude/nifty-options-futures-wizard-8e56a8`). Both services bind 127.0.0.1, read the same Dhan variables and accept the
+same `X-Monitor-Key`, so n8n needs one Header Auth credential and one Telegram credential.
 
-   ```bash
-   docker compose up -d --build
-   ```
+| Service | Address | Start |
+|---|---|---|
+| axiom-monitor (options, every minute 09:15-15:30) | 127.0.0.1:8787 | `uv run axiom-monitor` (repo root of that branch) |
+| swing-live (this folder, 4 jobs a day) | 127.0.0.1:8788 | `python serve.py` (this folder) |
+| n8n | localhost:5678 | `npx n8n` |
 
-4. Cache history once, outside 09:00-15:45 on a weekday (or any time at the weekend):
-
-   ```bash
-   docker compose exec swing python live.py bootstrap
-   ```
-
-5. Import the workflow into n8n:
+1. Dhan: enable the Data API and generate an access token on web.dhan.co. It lasts 24 h; redo this each morning.
+2. In one terminal, set the secrets yourself (never commit them), then start both services:
 
    ```bash
-   docker compose exec n8n n8n import:workflow --input=/workflows/swing-paper.json
+   export DHAN_CLIENT_ID=... DHAN_ACCESS_TOKEN=... MONITOR_KEY="$(openssl rand -hex 16)"
    ```
 
-6. Open http://localhost:5678, create the owner account, open the workflow, add a Telegram credential (bot token from
-   @BotFather) on the Telegram node, set its Chat ID, then activate the workflow.
+   ```bash
+   python serve.py
+   ```
 
-Run any job by hand: `docker compose exec swing python live.py report`.
+   Run `uv run axiom-monitor` from the monitor's checkout in a second terminal with the same three variables.
+   This folder needs pandas, numpy, yfinance and matplotlib (the research venv has them); optional `SWING_CAPITAL`
+   (paper rupees per book, default 10 lakh) and `SSB` (engine path; defaults to the `magical-wiles-d22406` worktree).
+3. Cache history once, outside 09:00-15:45 on a weekday (or any time at the weekend):
+
+   ```bash
+   python live.py bootstrap
+   ```
+
+4. Start n8n and import both workflows:
+
+   ```bash
+   npx n8n
+   ```
+
+   ```bash
+   npx n8n import:workflow --input=research/swing-live/n8n/swing-paper.json
+   ```
+
+   Import `services/monitor/n8n-workflow.json` the same way from the monitor's checkout.
+5. In http://localhost:5678 create two credentials, once:
+   - **Header Auth** named `Axiom monitor key`: name `X-Monitor-Key`, value = your `$MONITOR_KEY`.
+   - **Telegram** named `Telegram bot`: your BotFather token.
+
+   Both workflows already reference these names. Set `SET_YOUR_CHAT_ID` on every Telegram node (@userinfobot gives
+   your id), then activate both workflows.
+
+Run any job by hand: `python live.py report`, or
+`curl -s -X POST -H "X-Monitor-Key: $MONITOR_KEY" http://127.0.0.1:8788/job/report`.
 
 ## Limits
 
@@ -64,12 +89,12 @@ Run any job by hand: `docker compose exec swing python live.py report`.
 - Daily history comes from yfinance (unofficial; NSE opens are suspect on about 6% of bars). Today's quotes come from Dhan.
 - The machine must be on and awake at 09:20, 15:20 and 16:30. A missed EOD is caught up by the next EOD replay, but a
   missed 15:20 scan loses that day's SB4CE entries.
-- Shortcut: the backtest engine is mounted from the `magical-wiles-d22406` worktree (`SSB_HOST`); vendor it when that
+- Shortcut: the backtest engine is imported from the `magical-wiles-d22406` worktree (`SSB`); vendor it when that
   branch merges.
 - Holidays: jobs detect a day with no trades and do nothing.
 - Under 30 closed trades per book the scorecard is noise; expect 6-8 weeks to reach that for SB4CE, longer for MIXRE.
 
 ## Tests
 
-`python -m pytest -q test_live.py`: Dhan quote parsing, holiday detection, sizing, costs, slot picking, the three jobs
-end to end on a synthetic market with Dhan and yfinance stubbed, zero-risk skips, and the guards against partial bars.
+`python -m pytest -q test_live.py test_serve.py`: Dhan quote parsing, holiday detection, sizing, costs, slot picking, the three jobs
+end to end on a synthetic market with Dhan and yfinance stubbed, zero-risk skips, the guards against partial bars, and the HTTP trigger's key check.

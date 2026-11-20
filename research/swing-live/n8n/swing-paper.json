@@ -35,7 +35,7 @@
    "waitBetweenTries": 5000,
    "parameters": {
     "method": "POST",
-    "url": "http://swing:8000/job/open",
+    "url": "http://127.0.0.1:8788/job/open",
     "options": {
      "timeout": 900000,
      "response": {
@@ -43,6 +43,14 @@
        "responseFormat": "text"
       }
      }
+    },
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth"
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "",
+     "name": "Axiom monitor key"
     }
    }
   },
@@ -80,7 +88,7 @@
    "waitBetweenTries": 5000,
    "parameters": {
     "method": "POST",
-    "url": "http://swing:8000/job/close",
+    "url": "http://127.0.0.1:8788/job/close",
     "options": {
      "timeout": 900000,
      "response": {
@@ -88,6 +96,14 @@
        "responseFormat": "text"
       }
      }
+    },
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth"
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "",
+     "name": "Axiom monitor key"
     }
    }
   },
@@ -125,7 +141,7 @@
    "waitBetweenTries": 5000,
    "parameters": {
     "method": "POST",
-    "url": "http://swing:8000/job/eod",
+    "url": "http://127.0.0.1:8788/job/eod",
     "options": {
      "timeout": 900000,
      "response": {
@@ -133,6 +149,14 @@
        "responseFormat": "text"
       }
      }
+    },
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth"
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "",
+     "name": "Axiom monitor key"
     }
    }
   },
@@ -170,7 +194,7 @@
    "waitBetweenTries": 5000,
    "parameters": {
     "method": "POST",
-    "url": "http://swing:8000/job/report",
+    "url": "http://127.0.0.1:8788/job/report",
     "options": {
      "timeout": 900000,
      "response": {
@@ -178,6 +202,14 @@
        "responseFormat": "text"
       }
      }
+    },
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth"
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "",
+     "name": "Axiom monitor key"
     }
    }
   },
@@ -195,6 +227,12 @@
     "text": "={{ $json.data }}",
     "additionalFields": {
      "appendAttribution": false
+    }
+   },
+   "credentials": {
+    "telegramApi": {
+     "id": "",
+     "name": "Telegram bot"
     }
    }
   }
