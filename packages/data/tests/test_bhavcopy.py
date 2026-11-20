@@ -39,14 +39,13 @@ def test_legacy_rows() -> None:
         12200.0,
         "CE",
     )
-    assert (ce.traded, ce.traded_unit, ce.oi, ce.oi_change, ce.lot) == (
+    assert (ce.contracts, ce.oi, ce.oi_change, ce.lot) == (
         250000.0,
-        "contracts",
         2500000.0,
         120000.0,
         None,
     )
-    assert pe.traded == 0.0  # untraded: U16 must treat as no fill
+    assert pe.contracts == 0.0  # untraded: U16 must treat as no fill
     assert stk.symbol == "RELIANCE"
 
 
@@ -67,14 +66,13 @@ def test_udiff_rows_skip_unknown_instruments() -> None:
         "CE",
         75,
     )
-    assert (ce.close, ce.settle, ce.traded, ce.traded_unit, ce.oi_change) == (
+    assert (ce.close, ce.settle, ce.contracts, ce.oi_change) == (
         95.5,
         95.65,
-        60000000.0,
-        "quantity",
+        800000.0,
         300000.0,
     )
-    assert pe.traded == 0.0
+    assert pe.contracts == 0.0
     assert stk.lot == 500
 
 

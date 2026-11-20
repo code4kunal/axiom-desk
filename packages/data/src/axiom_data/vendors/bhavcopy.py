@@ -1,7 +1,9 @@
 """NSE F&O bhavcopy: legacy (fo*bhav.csv) and UDiFF formats into one row shape (options wizard U3).
 
-Column names and file names below are from public NSE files as remembered, and are UNVERIFIED
-until the R229 reconciliation pull parses a real file of each format.
+Verified 2026-11-20 against real files fo19DEC2019bhav.csv.zip (32,974 rows) and
+BhavCopy_NSE_FO_0_0_0_20250923_F_0000.csv.zip (32,316 rows): headers, URLs and every row parse.
+UDiFF TtlTradgVol is a contract count (turnover / (vol * lot * price ref) = 1.00 at the median).
+The UDiFF cutover date is still UNVERIFIED.
 """
 
 import csv
@@ -50,8 +52,7 @@ class FoRow:
     low: float
     close: float
     settle: float
-    traded: float  # contracts (legacy) or quantity (UDiFF); zero means no trade that day (U16)
-    traded_unit: str  # "contracts" or "quantity"
+    contracts: float  # contracts traded; zero means no trade that day, so no fill (U16)
     oi: float
     oi_change: float
     lot: int | None  # UDiFF only
@@ -94,8 +95,7 @@ def _legacy(r: dict[str, str]) -> FoRow | None:
         low=_num(r["LOW"]),
         close=_num(r["CLOSE"]),
         settle=_num(r["SETTLE_PR"]),
-        traded=_num(r["CONTRACTS"]),
-        traded_unit="contracts",
+        contracts=_num(r["CONTRACTS"]),
         oi=_num(r["OPEN_INT"]),
         oi_change=_num(r["CHG_IN_OI"]),
         lot=None,
@@ -121,8 +121,7 @@ def _udiff(r: dict[str, str]) -> FoRow | None:
         low=_num(r["LwPric"]),
         close=_num(r["ClsPric"]),
         settle=_num(r["SttlmPric"]),
-        traded=_num(r["TtlTradgVol"]),
-        traded_unit="quantity",
+        contracts=_num(r["TtlTradgVol"]),
         oi=_num(r["OpnIntrst"]),
         oi_change=_num(r["ChngInOpnIntrst"]),
         lot=int(float(lot)) if lot else None,
