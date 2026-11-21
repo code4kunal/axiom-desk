@@ -93,3 +93,28 @@ are close. Rule: a dead band of half the 200-session ATR (the indicator's own bo
 - GKBN: GKB, plus the Nifty gate with the same band on NIFTYBEES (entries only while NIFTYBEES' short - long > 0.5 x its ATR200;
   exit all when NIFTYBEES' long - short > 0.5 x its ATR200).
 - Everything else as GK (screen-fail exit, 20 x 5%, RS order). Variant count here: 8.
+
+## Results, variants 4-8 (run 2026-11-21, `python gk.py`, log `results/run_gk.log`, metrics `results/metrics_gk.json`)
+Deviation, logged by the run: the panel has no NIFTYBEES high/low, so GKBN's Nifty band uses a close-to-close ATR200 (Wilder) instead
+of the true-range ATR the pre-registration names. Stock bands use true range as registered.
+
+| Book | Dev CAGR % | Dev max DD % | Dev Calmar | Dev trades / win % / exposure % | 2024-26 CAGR % | 2024-26 max DD % | 2024-26 Calmar | Lead? |
+|---|---|---|---|---|---|---|---|---|
+| NIFTYBEES | 24.63 | -16.1 | 1.53 | | 6.34 | -15.2 | 0.42 | |
+| G (GARP only) | 41.73 | -23.2 | 1.80 | | 15.85 | -21.0 | 0.76 | |
+| GK (reverse cross) | 25.92 | -16.2 | 1.60 | 112 / 37.5 / 61 | -1.78 | -26.5 | -0.07 | no: loses 2024-26 |
+| GKF (close < short line) | 10.01 | -9.3 | 1.08 | 159 / 37.7 / 22 | -2.14 | -12.1 | -0.18 | no |
+| GKN (+ Nifty gate) | 23.61 | -12.9 | 1.83 | 110 / 41.8 / 55 | 3.49 | -17.3 | 0.20 | no: dev CAGR < Nifty |
+| GKB (chop band) | 27.69 | -14.5 | **1.91** | 62 / 53.2 / 59 | 5.39 | -22.3 | 0.24 | no: 2024-26 CAGR < Nifty |
+| GKBN (band + banded Nifty gate) | 24.18 | -13.7 | 1.77 | 72 / 50.0 / 54 | 8.66 | -12.3 | 0.71 | no: dev CAGR < Nifty by 0.45 pt, Calmar < G |
+
+No book is a lead under the pre-registered read; all fail the absolute gate on 2x Nifty.
+Read:
+- The chop band works as intended: against GK it halves the trades (112 -> 62), lifts the win rate from 38% to 53% and dev Calmar from
+  1.60 to 1.91, the first dev Calmar above 1.75 in this research. With the Nifty gate (GKBN) it is the only crossover book that beats the
+  Nifty in 2024-26 (8.7% vs 6.3%, drawdown -12.3% vs -15.2%).
+- The fast trail (GKF) is the clearest loser: it exits on ordinary noise, holds 22-30% of capital and gives up most of the trend.
+- Every crossover book makes far less than plain GARP (41.7% dev). Exposure is 54-67%: a stock is held only between crossovers, so much
+  of GARP's return is earned while these books wait in cash.
+- GKBN is the closest to a usable rule, but it misses the registered read on both counts and was shaped by a 2025-26 chart, so it is a
+  candidate for paper trading beside G, not a validated result.
