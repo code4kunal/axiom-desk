@@ -67,3 +67,7 @@ Information only (descriptive, not tested):
 Conclusion: on NSE daily bars, the fixed-range volume profile's POC position does not separate real bottoms from false ones at
 breakout. About one in four base breakouts after a 20% fall becomes a real bottom whatever the profile looks like. The charts
 (Nifty, ITC) that prompted this are the winners; the study counts the losers with the same picture. Variant count: 1.
+
+## Status: closed (2026-11-21)
+
+The hypothesis failed on dev, so the 2010-15 holdout stays closed. No follow-up pre-registration: the up-day volume tercile that looked monotone on dev (4.28 / 7.25 / 10.08) reverses on 2024-26 (-1.24 / -2.41 / -3.60).
