@@ -41,3 +41,29 @@ At close t, for one stock, all on data up to t:
 Survivorship (today's listings: stocks that fell and never came back are partly missing, which flatters every bottom); daily-bar
 volume profile, not tick data; yfinance volume; overlapping events across stocks in a crash (2020) are not independent, so the
 bootstrap interval is optimistic.
+
+## Results (run 2026-11-21, `python acc.py`, log `results/run_main.log`; no deviation from the rules above)
+
+Dev 2016-2023, 1192 events (returns net, %):
+
+| split | n | ret20 | ret60 | ret120 | median 120 | real bottom % | false bottom % |
+|---|---|---|---|---|---|---|---|
+| ACC | 227 | -0.08 | 3.38 | 7.55 | 5.02 | 25.11 | 27.31 |
+| NON | 965 | 0.19 | 2.26 | 7.12 | 3.47 | 24.15 | 27.88 |
+
+Verdict: ACC - NON = +0.43 pts, 95% CI [-3.56, +4.55]; real-bottom rate higher (25.1 vs 24.2). **FAIL** (needs >= 3 pts and
+CI above 0). The 2010-2015 holdout stays closed.
+
+Information only (descriptive, not tested):
+- Dev terciles go against the hypothesis. POC position low / mid / high: ret120 3.61 / 7.11 / 10.91, real 21.8 / 22.8 / 28.5.
+  Volume near the top of the base came before the better outcomes, not volume near the bottom. Up/down volume low / mid / high:
+  4.28 / 7.25 / 10.08 (more up-day volume is better, as expected). Base volume / prior volume high: 4.32 (worst tercile; a
+  volume surge inside the base came before weaker breakouts).
+- Nifty Kalman at t, dev ret120: Nifty down & NON 10.94 (147), Nifty up & ACC 7.65 (205), Nifty down & ACC 6.55 (22),
+  Nifty up & NON 6.43 (818).
+- 2024-2026, 570 events: ACC 0.10 vs NON -2.79, diff +2.89, CI [-4.52, +11.01]; real-bottom rate 16.4 vs 12.7; false-bottom
+  rate 37.0 vs 40.9. Same sign as dev, too wide to read anything into.
+
+Conclusion: on NSE daily bars, the fixed-range volume profile's POC position does not separate real bottoms from false ones at
+breakout. About one in four base breakouts after a 20% fall becomes a real bottom whatever the profile looks like. The charts
+(Nifty, ITC) that prompted this are the winners; the study counts the losers with the same picture. Variant count: 1.
