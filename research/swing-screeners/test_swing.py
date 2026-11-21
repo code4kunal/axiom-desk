@@ -402,8 +402,10 @@ def test_ema_and_arm_books_match_parents():
     assert np.isclose(swing.arrays(P, "A")["ema20"][-1], 50 + 30 * k)
     armed = [b for b, spec in swing.BOOKS.items() if "arm" in spec[2]]
     gated = ["SB4CEKN", "SB4CEKS", "SBEPCEKN", "SBEPCEKS"]  # 18-21, see test_kalman_gates
-    assert sorted(armed) == sorted(["MIXRE", "SB4CE", "SBEPCE", "SBMBCE", *gated])
-    for b in (b for b in armed if b not in gated):
+    exits = ["SB4CEKNH", "SB4CEKNW", "SB4CEKNHW", "SBEPCEKNW"]  # 22-25, see test_exit_variant_books
+    reform = [b for b in swing.BOOKS if b.startswith("R")]  # 26-39, see test_reformed_books
+    assert sorted(armed) == sorted(["MIXRE", "SB4CE", "SBEPCE", "SBMBCE", *gated, *exits, *reform])
+    for b in (b for b in armed if b not in gated + exits + reform):
         rule, entry, ex, size = swing.BOOKS[b]
         prule, pentry, pex, psize = swing.BOOKS[b[:-1]]
         assert (rule, entry, size) == (prule, pentry, psize)
@@ -463,3 +465,92 @@ def test_kalman_cache_follows_the_panel():
         P = {f: px for f in ("o", "h", "l", "c", "v")}
         P.update(ok=px > 0, rs_rank=px, bench=bench.copy())  # fresh object, as in each live job
         assert swing.arrays(P, "A")["kn"][-1] == want
+
+
+def test_run_exit_wide_trail_after_twenty_percent():
+    cl = np.array([100, 100, 106, 112, 121, 118, 116, 114, 112, 110.0])
+    op, lo = cl.copy(), cl * 0.99
+    ema = np.array([0, 0, 100, 105, 110, 117, 117, 117, 117, 117.0])  # first close below: bar 6
+    sma50 = np.full(len(cl), 111.0)
+    kw = dict(hold=5, arm=0.05, arm_trail=ema)
+    assert swing.run_exit(op, lo, cl, 1, 100.0, 95.0, 2, **kw) == [(7, 114.0, 1.0, "trail_ema")]
+    legs = swing.run_exit(op, lo, cl, 1, 100.0, 95.0, 2, **kw, wide=0.20, wide_trail=sma50)
+    assert legs == [(9, 110.0, 1.0, "open_at_end")]  # 110 < 111 on the last bar: no next open
+    cl2 = np.r_[cl, 109.0]
+    legs = swing.run_exit(
+        cl2.copy(), cl2 * 0.99, cl2, 1, 100.0, 95.0, 2, hold=5, arm=0.05,
+        arm_trail=np.r_[ema, 117.0], wide=0.20, wide_trail=np.full(11, 111.0),
+    )
+    assert legs == [(10, 109.0, 1.0, "trail_wide")]
+    # peak +19%: never widens, EMA20 exit as before
+    low = np.array([100, 100, 106, 112, 119, 118, 116, 114, 112, 110.0])
+    assert swing.run_exit(
+        low.copy(), low * 0.99, low, 1, 100.0, 95.0, 2, **kw, wide=0.20, wide_trail=sma50
+    ) == [(7, 114.0, 1.0, "trail_ema")]
+
+
+def test_exit_variant_books():
+    for name, parent, extra in (
+        ("SB4CEKNH", "SB4CEKN", dict(hold=20)),
+        ("SB4CEKNW", "SB4CEKN", dict(wide=0.20, wide_trail="sma50")),
+        ("SB4CEKNHW", "SB4CEKN", dict(hold=20, wide=0.20, wide_trail="sma50")),
+        ("SBEPCEKNW", "SBEPCEKN", dict(wide=0.20, wide_trail="sma50")),
+    ):
+        r, e, x, sz = swing.BOOKS[name]
+        pr, pe, px_, ps = swing.BOOKS[parent]
+        assert (r, e, sz) == (pr, pe, ps) and x == {**px_, **extra}
+    c = np.arange(1.0, 61.0)
+    d = pd.bdate_range("2019-01-01", periods=60)
+    px = pd.DataFrame({"A": c}, index=d)
+    P = {f: px for f in ("o", "h", "l", "c", "v")}
+    P.update(ok=px > 0, rs_rank=px, bench=px["A"])
+    assert np.isnan(swing.arrays(P, "A")["sma50"][48]) and swing.arrays(P, "A")["sma50"][-1] == 35.5
+
+
+def test_reformed_books():
+    arm = dict(arm=0.05, arm_trail="ema20")
+    want = {
+        "RSB4KN": ("SB4C", True),
+        "RSBMBKN": ("SBMBC", True),
+        "RSBEPKN": ("SBEPC", True),
+        "RQMBO": ("QMBOB", False),
+        "RQMBOKN": ("QMBOB", True),
+        "RQMEP": ("QMEP", False),
+        "RQMEPKN": ("QMEP", True),
+        "RJSHOT": ("JSHOT", False),
+        "RJSHOTKN": ("JSHOT", True),
+        "RMIX": ("MIX", False),
+        "RMIXKN": ("MIX", True),
+    }
+    assert sorted(b for b in swing.BOOKS if b.startswith("R")) == sorted(want)
+    for b, (parent, kn) in want.items():
+        r, e, x, sz = swing.BOOKS[b]
+        pr, pe, px_, ps = swing.BOOKS[parent]
+        assert (r, e, sz) == (pr, pe, ps)
+        assert x == {**px_, **arm, **({"gate": "kn"} if kn else {})}
+
+
+def test_gate_in_exit_spec_blocks_entries_qmbo_too():
+    a, t, _cap = qmbob_day(1.02)
+    a["ema20"] = swing.ema(a["c"], 20)
+    a["kn"] = np.ones(len(a["c"]), bool)
+    base = [p["t"] for p in swing.book_trades(a, "RQMBO")]
+    assert t in base and [p["t"] for p in swing.book_trades(a, "RQMBOKN")] == base
+    a["kn"][t] = False
+    assert t not in [p["t"] for p in swing.book_trades(a, "RQMBOKN")]
+    # the best-order branch still applies to the reformed QMBO book
+    best = next(p for p in swing.book_trades(a, "RQMBO") if p["t"] == t)
+    assert best["legs"][0][0] > t
+    c = [100.0] * 260 + [105.0, 106, 107, 108, 109, 110, 111]
+    v = [2e5] * 259 + [1e5, 3e5] + [2e5] * 6
+    b = bars(c, v)
+    b["ok"], b["rs"] = np.ones(len(c), bool), np.ones(len(c))
+    b["ema20"], b["kn"] = swing.ema(b["c"], 20), np.ones(len(c), bool)
+    assert swing.book_trades(b, "RSB4KN") == swing.book_trades(b, "SB4CEKN") != []
+    b["kn"][260] = False
+    assert swing.book_trades(b, "RSB4KN") == [] == swing.book_trades(b, "SB4CEKN")
+
+
+def test_new_cap_covers_every_jshot_book():
+    assert [swing.new_cap(b) for b in swing.BOOKS if "JSHOT" in b] == [3, 3, 3]
+    assert swing.new_cap("SB4CE") is None

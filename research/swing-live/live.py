@@ -206,7 +206,11 @@ def replay(a, row):
     t, e = dates.get_loc(sig), dates.get_loc(ent)
     ex = swing.BOOKS[row["book"]][2]
     trail = a[ex["trail"]] if "trail" in ex else None
-    kw = {k: (a[v] if k == "arm_trail" else v) for k, v in ex.items() if k != "trail"}
+    kw = {
+        k: (a[v] if k.endswith("_trail") else v)
+        for k, v in ex.items()
+        if k not in ("trail", "gate")
+    }
     return swing.run_exit(
         a["o"], a["l"], a["c"], e, float(row["entry"]), float(row["stop"]), t + 1, trail=trail, **kw
     )

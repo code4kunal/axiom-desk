@@ -85,6 +85,8 @@ def run_exit(
     half_at=None,
     arm=None,
     arm_trail=None,
+    wide=None,
+    wide_trail=None,
 ):
     """Legs [(bar, price, frac, reason)] for a long entered on bar e.
 
@@ -93,6 +95,7 @@ def run_exit(
     next open after the first close below trail[b]. half_at: sell half at the close of bar
     e+half_at, then move the stop on the rest to entry. arm: from the first close >= entry x
     (1 + arm), hold and trail give way to an exit at the next open after a close < arm_trail[b].
+    wide: once armed, from the first close >= entry x (1 + wide) the trail becomes wide_trail.
     """
     legs, frac, pending, armed = [], 1.0, None, False
     for b in range(e, len(cl)):
@@ -108,10 +111,12 @@ def run_exit(
             frac, stop = 0.5, max(stop, entry)
         if arm is not None and not armed and cl[b] >= entry * (1 + arm):
             armed, hold, trail = True, None, arm_trail
+        if armed and wide is not None and trail is not wide_trail and cl[b] >= entry * (1 + wide):
+            trail = wide_trail
         if hold is not None and b - e + 1 >= hold:
             return [*legs, (b, cl[b], frac, "time")]
         if trail is not None and b >= first_check and cl[b] < trail[b]:
-            pending = "trail_ema" if armed else "trail"
+            pending = ("trail_wide" if trail is wide_trail else "trail_ema") if armed else "trail"
     return [*legs, (len(cl) - 1, cl[-1], frac, "open_at_end")]
 
 
@@ -277,6 +282,35 @@ BOOKS = {
 for _p in ("SB4CE", "SBEPCE"):
     for _k in ("kn", "ks"):
         BOOKS[_p + _k.upper()] = (gated(BOOKS[_p][0], _k), *BOOKS[_p][1:])
+_W = dict(wide=0.20, wide_trail="sma50")  # variants 22-25
+_H = dict(hold=20)
+for _n, _p, _ex in (
+    ("SB4CEKNH", "SB4CEKN", _H),
+    ("SB4CEKNW", "SB4CEKN", _W),
+    ("SB4CEKNHW", "SB4CEKN", {**_H, **_W}),
+    ("SBEPCEKNW", "SBEPCEKN", _W),
+):
+    _r, _e, _x, _s = BOOKS[_p]
+    BOOKS[_n] = (_r, _e, {**_x, **_ex}, _s)
+
+REFORM = ""  # 26-39, README rule: best of 22-24 (HW, Calmar 0.217) did not beat SB4CEKN (0.219)
+_ARM = dict(arm=0.05, arm_trail="ema20")
+for _n, _p in (
+    ("SB4", "SB4C"),
+    ("SBMB", "SBMBC"),
+    ("SBEP", "SBEPC"),
+    ("QMBO", "QMBOB"),
+    ("QMEP", "QMEP"),
+    ("JSHOT", "JSHOT"),
+    ("MIX", "MIX"),
+):
+    _r, _e, _x, _s = BOOKS[_p]
+    _x = {**_x, **_ARM, **(_W if "W" in REFORM else {})}
+    if "H" in REFORM and _x.get("hold") == 5:
+        _x["hold"] = 20
+    for _name, _xx in (("R" + _n, _x), ("R" + _n + "KN", {**_x, "gate": "kn"})):
+        if not any(v[:2] == (_r, _e) and v[2] == _xx for v in BOOKS.values()):
+            BOOKS[_name] = (_r, _e, _xx, _s)  # skip books already run (SB4CE, SBMBCE, SBEPCE...)
 
 
 def arrays(P, tk):
@@ -288,6 +322,7 @@ def arrays(P, tk):
     a["rs"] = P["rs_rank"][tk][m].to_numpy(float)
     a["sma10"], a["sma20"] = sma(a["c"], 10), sma(a["c"], 20)
     a["ema20"] = ema(a["c"], 20)
+    a["sma50"] = sma(a["c"], 50)
     a["adr20"] = sma(a["h"] / a["l"] - 1, 20)
     b = P["bench"]
     s50 = b.rolling(50).mean()
@@ -307,20 +342,25 @@ def book_trades(a, book):
     rule, entry_kind, ex, _ = BOOKS[book]
     o, h, lo, c = a["o"], a["h"], a["l"], a["c"]
     trail = a[ex["trail"]] if "trail" in ex else None
-    kw = {k: (a[v] if k == "arm_trail" else v) for k, v in ex.items() if k != "trail"}
+    gate = ex.get("gate")  # variants 26-39: entry gate on any book, QMBO included
+    kw = {
+        k: (a[v] if k.endswith("_trail") else v)
+        for k, v in ex.items()
+        if k not in ("trail", "gate")
+    }
     n, out, busy = len(c), [], -1
     with np.errstate(divide="ignore", invalid="ignore"):
         fire = rule(a) if rule else None
     for t in range(252, n - 1):
-        if t <= busy or not a["ok"][t]:
+        if t <= busy or not a["ok"][t] or (gate and not a[gate][t]):
             continue
-        if book in ("QMBO", "QMBOB"):
+        if rule is None:  # QMBO family
             H = qmbo_setup(a, t)
             if H is None or h[t] < H:
                 continue
             e, entry = t, max(o[t], H)
             cap = entry * (1 - a["adr20"][t - 1])
-            if book == "QMBOB" and o[t] < H:  # best order: the low printed before the breakout
+            if book != "QMBO" and o[t] < H:  # best order: the low printed before the breakout
                 stop = max(lo[t], cap)
                 if c[t] < stop:  # the close is after the entry, so the stop was hit
                     legs = [(t, stop, 1.0, "stop")]
@@ -478,10 +518,15 @@ def gate(s, mix_ok):
     return {k: bool(v) for k, v in g.items()}  # np.bool_ would serialize as the string "False"
 
 
+def new_cap(book):
+    """Jeff Sun's max 3 new names a day, on every JSHOT book."""
+    return 3 if "JSHOT" in book else None
+
+
 def evaluate(P, book, sig, window, sizing=None, max_new=None):
     a, b = WINDOWS[window]
     sizing = sizing or BOOKS[book][3]
-    max_new = max_new or (3 if book == "JSHOT" else None)
+    max_new = max_new or new_cap(book)
     eq, tr = portfolio(P, sig, pd.Timestamp(a), pd.Timestamp(b), sizing=sizing, max_new=max_new)
     s = dip.stats(eq, tr, P["bench"])
     share, ok = mix(tr)

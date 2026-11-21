@@ -182,6 +182,31 @@ User brief 2026-11-20: use Kalman Trend Levels [BigBeluga] to find when not to t
   ex post, so it can describe but cannot choose a rule.
 - Dev chose the parents, so a dev pass needs the 2010-15 holdout. Running total: 14 variants added, about 193.
 
+## Variants 22-25: exit changes, pre-registered 2026-11-21 after the exit diagnostic, before any code or run
+User brief 2026-11-20 ("are we booking early?"). The diagnostic found half of SB4CE's trades leave on the 5-session time exit at -0.84%,
+and the EMA20 trail gives back about 17 points on the runs that reach +20%. Two changes, each tested alone and together:
+- H (longer hold): the 5-session time exit becomes 20 sessions. Everything else unchanged: the day-low stop, and arming at +5% to the
+  EMA20 exit.
+- W (wide trail on big runs): once armed, the first close >= entry x 1.20 switches the exit from EMA20 to the next open after a close
+  below SMA50 (simple mean of 50 closes). Exit reason `trail_wide`. The initial stop stays live.
+- Books, all on the Kalman-gated parents (entry, stop, size and gate unchanged, momentum gate): 22 SB4CEKNH (H), 23 SB4CEKNW (W),
+  24 SB4CEKNHW (H + W), 25 SBEPCEKNW (W; SBEPCEKN's 60-day hold almost never fires, 30 of 9,723 signals, so H does not apply).
+- The diagnostic used the same dev data, so a dev pass needs the 2010-15 holdout. Running total: 18 variants added, about 197.
+
+## Variants 26-39: every screener with the reformed exit, pre-registered 2026-11-21 while 22-25 were running, before any of their results
+User brief 2026-11-21: rerun all the screeners once the exit is reformed.
+- Exit choice, fixed now: of H, W and H + W on SB4CEKN (22-24), take the one with the highest dev Calmar. If none beats SB4CEKN's
+  Calmar (0.22), the reformed exit is the current one (+5% arms EMA20) with no H or W.
+- The exit applied to each screener: its own pre-arming exit (time stop or trail, as in its corrected parent), +5% arms EMA20, plus W
+  if chosen. H changes only the 5-session books (SB4, SBMB); the 60-session SBEP hold and the trail books are left as they are.
+- Screeners and entries (the corrected entries from variants 8-12): SB4, SBMB and SBEP at the signal close; QMBO at the pivot with the
+  best-order upper bound (QMBOB); QMEP and JSHOT at the signal close; MIX at the next open.
+- Each runs twice, without and with the Nifty Kalman gate (KN): 7 screeners x 2 = 14 books, named `R<screener>` and `R<screener>KN`
+  (RSB4, RSBMB, RSBEP, RQMBO, RQMEP, RJSHOT, RMIX). Size and the gate as in each parent (momentum gate).
+- MIXR's SMA50 Nifty filter is not added: KN is the market gate here. Books already run (SB4CEKN, SBEPCEKN) re-appear only where W or
+  H changes them.
+- Dev chose every piece, so any pass needs the 2010-15 holdout. Running total: 32 variants added, about 211.
+
 ## Results (run 2026-11-18, `python swing.py`; metrics in `results/metrics_main.json`) - every book FAILS the gate in dev
 
 ### Dev 2016-01-01 to 2023-12-31
@@ -283,6 +308,41 @@ Every dev signal before the slot limit, net of 0.45% costs. The slot limit is no
   market's drift (no baseline was computed: UNVERIFIED), not a sign that one exit is early.
 Read: the time exit and the day-low stop drive the low CAGR, not early profit taking. The trail on big winners costs some upside.
 
+## Results, variants 22-25 (exit changes; run 2026-11-21, `python swing.py SB4CEKNH SB4CEKNW SB4CEKNHW SBEPCEKNW`, log `results/run_22_25.log`)
+Dev 2016-23, Nifty 14.63% (2x = 29.26%). Parent: SB4CEKN 12.45% CAGR, Calmar 0.22; SBEPCEKN 17.53%, 0.40.
+
+| Book | Trades | Win % | Mean ret % | CAGR % | Max DD % | Calmar | Spent 2024-26 CAGR % | Gate fails |
+|---|---|---|---|---|---|---|---|---|
+| SB4CEKNH (20-session hold) | 1096 | 32.8 | +0.75 | 6.89 | -49.7 | 0.14 | +5.27 | cagr>20, 2x, calmar |
+| SB4CEKNW (SMA50 after +20%) | 1455 | 32.0 | +0.51 | 6.85 | -58.8 | 0.12 | -1.70 | cagr>20, 2x, calmar |
+| SB4CEKNHW (both) | 883 | 31.4 | +1.25 | 11.46 | -52.8 | 0.217 | +0.66 | cagr>20, 2x, calmar |
+| SBEPCEKNW (SMA50 after +20%) | 678 | 37.2 | +3.09 | **23.52** | -42.5 | **0.55** | **+7.16** | 2x, calmar |
+
+Exit choice for 26-39 (rule above): best of 22-24 is HW at Calmar 0.217, below SB4CEKN's 0.219, so the reformed exit stays +5% arms
+EMA20, no H, no W. On SB4CEKN the longer hold and the wide trail each cut CAGR (slots stay busy with trades that go nowhere).
+SBEPCEKNW is the best book in this study so far: it clears CAGR > 20% and beats the Nifty in 2024-26 (+7.2% vs +6.3%), but fails 2x
+Nifty and Calmar (0.55 vs 1.75). It was not picked by the pre-registered rule; it is a lead for a new pre-registration, not a result.
+
+## Results, variants 26-39 (every screener, reformed exit; run 2026-11-21, log `results/run_26_39.log`)
+Dev 2016-23, Nifty 14.63%. RSB4 = SB4CE, RSBMB = SBMBCE and RSBEP = SBEPCE were already run (not re-run). RSB4KN and RSBEPKN reach the
+gate through the new exit-spec path and reproduce SB4CEKN and SBEPCEKN exactly (same trades, CAGR and drawdown): a consistency check.
+11 of the 14 pre-registered books were run, as the other 3 are identical to earlier books, so the running total is about 208, not 211.
+
+| Screener | No gate: CAGR % / Max DD % / Calmar | With Nifty Kalman gate: CAGR % / Max DD % / Calmar | Spent 2024-26 CAGR %, no gate / gate |
+|---|---|---|---|
+| SB4 (4% breakout) | 13.04 / -61.1 / 0.21 | 12.45 / -56.7 / 0.22 | -8.28 / -3.37 |
+| SBMB (momentum burst) | 8.68 / -57.7 / 0.15 | 11.91 / -50.2 / 0.24 | -22.57 / -15.99 |
+| SBEP (episodic pivot) | 11.88 / -55.8 / 0.21 | 17.53 / -43.6 / 0.40 | -12.51 / -2.11 |
+| QMBO (Qullamaggie breakout, best order) | 10.56 / -16.6 / 0.64 | 9.41 / -14.4 / 0.65 | -4.36 / +1.66 |
+| QMEP (Qullamaggie EP, 30 / 17 trades) | 0.16 / -6.1 / 0.03 | 0.21 / -4.0 / 0.05 | +3.48 / +4.22 |
+| JSHOT (Jeff Sun, 50 / 41 trades) | -1.02 / -8.9 / -0.11 | -0.71 / -6.7 / -0.11 | +0.62 / +0.56 |
+| MIX (EP + neglect) | 0.94 / -42.1 / 0.02 | 2.71 / -34.4 / 0.08 | -10.81 / +4.65 |
+
+Every book FAILS the gate in dev (best CAGR 17.5%, best Calmar 0.65; the bar is 29.3% and 1.75). No holdout opened.
+Read: the Nifty Kalman gate is the one change that helps across the board: it cuts drawdown on all seven screeners and turns the
+2024-26 loss into a smaller loss or a gain on six of seven. The +5%/EMA20 exit helps the 5-day bursts and hurts the trail books
+(QMEP, JSHOT, MIX barely change or get worse). QMBO stays the smoothest (drawdown -14 to -17%) but makes about 10% a year.
+
 ## Known biases and limits
 Survivorship (today's listings); daily bars for intraday rules (ORH, low of day: QMBO's day-t stop uses the final low, slightly optimistic);
 5.8% of liquid dev bars open exactly at the prior close, so yfinance NSE opens are suspect and gap rules (QMEP, gap stops) are affected;
@@ -290,5 +350,5 @@ no catalyst, earnings, float or market-cap data (EP catalyst, Jeff Sun's float <
 Jeff Sun's entry trigger, 3-stop exits and sizing are paywalled, so JSHOT tests his screen and hard rules, not his full method.
 
 ## Variant count
-21 variants added here (6 published books, MIX, 5 testbed fixes / regime filter, PYR, 4 x +5%/EMA20 exit, 4 x Kalman gate).
-Running total about 193.
+36 variants added here (6 published books, MIX, 5 testbed fixes / regime filter, PYR, 4 x +5%/EMA20 exit, 4 x Kalman gate,
+4 x exit changes, 11 reformed screener books run). Running total about 208.
