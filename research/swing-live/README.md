@@ -4,14 +4,14 @@ Paper-trades two swing books on NSE in the live market and posts every action to
 You act on the alerts yourself in Dhan, or just watch the scorecard.
 
 Why paper first: no swing book passed the backtest gate (research/swing-screeners/README.md). In dev 2016-23 the two books
-below made +13.0% (SB4CE) and +9.6% (MIXRE) CAGR against Nifty's 14.6%, with drawdowns of -61% and -40%, and both lost or
+below made +12.5% (SB4CEKN) and +9.6% (MIXRE) CAGR against Nifty's 14.6%, with drawdowns of -57% and -40%, and both lost or
 were flat in 2024-26. A forward test is the only clean out-of-sample check left; treat it as a test, not a strategy.
 
 ## Books (rules identical to the backtest; code reuses `swing.py`)
 
 | Book | Signal | Entry | Stop | Exit | Size |
 |---|---|---|---|---|---|
-| SB4CE | Stockbee 4% breakout: close/prev >= 1.04, volume > yesterday, volume > 100k | 15:20 last price, signal day | day low | 5-session time exit at the close; once a close is +5% or more, exit at the next open after a close below EMA20 | 10% of book equity, 10 slots |
+| SB4CEKN | Stockbee 4% breakout: close/prev >= 1.04, volume > yesterday, volume > 100k; only while NIFTYBEES' Kalman Trend Levels (50/150) trend is up (variant 18) | 15:20 last price, signal day | day low | 5-session time exit at the close; once a close is +5% or more, exit at the next open after a close below EMA20 | 10% of book equity, 10 slots |
 | MIXRE | Stockbee EP scan (+4%, volume > 3x 50-day average, >= 300k) + no 20% rally over 6 months + Nifty above a rising SMA50 | next open | day low | next open after a close below SMA20; EMA20 once +5% | 0.5% equity risk, cap 20%, 10 slots |
 
 Universe: every NSE EQ stock with price >= Rs 50, 20-day median traded value >= Rs 2 cr, 252 bars of history.
@@ -22,7 +22,7 @@ Ties for slots go to the higher relative-strength rank. Costs: STT, stamp, excha
 | Time | Job | Does |
 |---|---|---|
 | 09:20 | `open` | fills pending MIXRE entries at today's open (Dhan quote); skips any open at or below the stop |
-| 15:20 | `close` | SB4CE scan on today's bar so far (Dhan quotes), paper buys at the last price, lists SB4CE positions to sell at today's close |
+| 15:20 | `close` | SB4CEKN scan on today's bar so far (Dhan quotes), paper buys at the last price, lists SB4CEKN positions to sell at today's close |
 | 16:30 | `eod` | downloads final daily bars (yfinance), replays every open position through the backtest exit code, books closed trades, lists tomorrow's MIXRE entries |
 | Fri 18:00 | `report` | per-book win rate and mean return against the backtest |
 
@@ -84,15 +84,16 @@ Run any job by hand: `python live.py report`, or
 
 ## Limits
 
-- The 15:20 bar is partial: volume is about 90-95% of the day's, so SB4CE fires slightly less often than in the backtest,
+- The 15:20 bar is partial: volume is about 90-95% of the day's, so SB4CEKN fires slightly less often than in the backtest,
   and the paper entry is the 15:20 price, not the close.
 - Daily history comes from yfinance (unofficial; NSE opens are suspect on about 6% of bars). Today's quotes come from Dhan.
 - The machine must be on and awake at 09:20, 15:20 and 16:30. A missed EOD is caught up by the next EOD replay, but a
-  missed 15:20 scan loses that day's SB4CE entries.
+  missed 15:20 scan loses that day's SB4CEKN entries.
 - Shortcut: the backtest engine is imported from the `magical-wiles-d22406` worktree (`SSB`); vendor it when that
   branch merges.
+- The Kalman gate at 15:20 reads NIFTYBEES' partial bar (last price), the backtest its close; a flip near the line can differ.
 - Holidays: jobs detect a day with no trades and do nothing.
-- Under 30 closed trades per book the scorecard is noise; expect 6-8 weeks to reach that for SB4CE, longer for MIXRE.
+- Under 30 closed trades per book the scorecard is noise; expect 6-8 weeks to reach that for SB4CEKN, longer for MIXRE.
 
 ## Tests
 

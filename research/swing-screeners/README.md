@@ -272,6 +272,17 @@ Read: both gates raise the mean trade and three of four raise CAGR, so "stock be
 worse momentum trades. The Nifty gate is the better risk-off switch: it cuts exposure about 18 points, drawdown 4-12 points, and most of the
 2024-26 loss. Neither turns a book into an edge: best dev CAGR 18.9% vs a 29.3% bar (2x Nifty), Calmar at most 0.40 vs 1.75. No holdout opened.
 
+## Exit diagnostic (information only, 2026-11-20, `python exit_diag.py SB4CE SBEPCEKN MIXRE`, log `results/exit_diag.log`)
+Every dev signal before the slot limit, net of 0.45% costs. The slot limit is not hurting: all SB4CE signals average +0.57% against
++0.71% for the trades the portfolio took, and the top-RS decile averages +1.41%.
+- SB4CE: half the trades (15,291 of 30,550) leave on the 5-session time exit at -0.84% on average, after a +1.7% average peak.
+  8,249 hit the day-low stop (-5.68%), and 7,010 arm and ride EMA20 (+11.0%, peak +22.3%).
+- Winners keep about 56% of their peak close in all three books. The trades that reached +20% (8% of SB4CE, 17% of SBEPCEKN) peaked
+  near +43% and left near +26%, so EMA20 gives back about 17 points on the big runs.
+- After an exit, the stock gains a further +4 to +7% over 60 sessions, whatever the exit reason, stops included. That looks like the
+  market's drift (no baseline was computed: UNVERIFIED), not a sign that one exit is early.
+Read: the time exit and the day-low stop drive the low CAGR, not early profit taking. The trail on big winners costs some upside.
+
 ## Known biases and limits
 Survivorship (today's listings); daily bars for intraday rules (ORH, low of day: QMBO's day-t stop uses the final low, slightly optimistic);
 5.8% of liquid dev bars open exactly at the prior close, so yfinance NSE opens are suspect and gap rules (QMEP, gap stops) are affected;

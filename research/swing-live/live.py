@@ -1,14 +1,15 @@
 """Paper forward test of two swing books on NSE, driven by n8n. README.md is the runbook.
 
-Books (rules and exits exactly as research/swing-screeners/swing.py, variants 14 and 17):
-  SB4CE  Stockbee 4% breakout, bought at the 15:20 IST price on the breakout day; stop = day low;
+Books (rules and exits exactly as research/swing-screeners/swing.py, variants 18 and 17):
+  SB4CEKN  Stockbee 4% breakout, only while NIFTYBEES' Kalman Trend Levels trend is up;
+         bought at the 15:20 IST price on the breakout day; stop = day low;
          5-session time exit unless the close reaches +5%, then exit on a close below EMA20.
   MIXRE  Stockbee EP scan + neglect filter + Nifty uptrend, signalled after the close and
          bought at the next open; SMA20 trail, switching to EMA20 once +5%.
 
 Jobs (python live.py JOB, or POST /job/JOB on serve.py):
   open   09:20  fill pending MIXRE entries at today's open (Dhan quote)
-  close  15:20  SB4CE scan on today's partial bar (Dhan quotes) and paper entries
+  close  15:20  SB4CEKN scan on today's partial bar (Dhan quotes) and paper entries
   eod    16:30  refresh daily history (yfinance), MIXRE signals, replay exits, close trades
   report Fri    scorecard against the backtest
   bootstrap     first run only: cache daily history (outside 09:00-15:45 on weekdays)
@@ -36,8 +37,8 @@ run = swing.run
 STATE = Path(os.environ.get("SWING_STATE", HERE / "state"))
 IST = ZoneInfo("Asia/Kolkata")
 CAPITAL = float(os.environ.get("SWING_CAPITAL", 1_000_000))  # paper capital per book
-BOOKS = {"SB4CE": swing.sb4, "MIXRE": swing.mixr}
-BACKTEST = {"SB4CE": (35.6, 0.71), "MIXRE": (34.1, 1.16)}  # dev 2016-23 win %, mean ret %
+BOOKS = {"SB4CEKN": swing.BOOKS["SB4CEKN"][0], "MIXRE": swing.mixr}
+BACKTEST = {"SB4CEKN": (34.2, 0.85), "MIXRE": (34.1, 1.16)}  # dev 2016-23 win %, mean ret %
 MAX_POS, WEIGHT, RISK, CAP = 10, 0.10, 0.005, 0.20  # as swing.portfolio
 CFG = run.MARKETS["india"]
 COLS = ["book", "ticker", "signal_date", "entry_date", "entry", "stop", "qty", "rs", "status"]
@@ -165,9 +166,9 @@ def equity(book):
 
 
 def size(book, entry, stop, eq, cash):
-    """Shares to buy: 10% of equity (SB4CE) or 0.5% risk capped at 20% (MIXRE), within cash."""
+    """Shares to buy: 10% of equity (SB4CEKN) or 0.5% risk capped at 20% (MIXRE), within cash."""
     fill = entry * (1 + CFG["slip"])
-    budget = WEIGHT * eq if book == "SB4CE" else min(RISK * eq / (entry - stop) * entry, CAP * eq)
+    budget = WEIGHT * eq if book == "SB4CEKN" else min(RISK * eq / (entry - stop) * entry, CAP * eq)
     return int(np.floor(min(budget, cash / 1.002) / fill))
 
 
@@ -250,17 +251,17 @@ def job_close(now):
     bars = {t: q[i] for t, i in want.items() if i in q and q[i]["c"] > 0}
     P = panel({**d, "px": append_bar(d["px"], today, bars)})
     led = ledger()
-    held = set(led.loc[(led.book == "SB4CE") & (led.status == "open"), "ticker"])
-    eq, cash = equity("SB4CE"), cash_left("SB4CE", led)
-    lines, new = [f"SB4CE 15:20 {now:%d %b}: paper buys at the last price"], []
-    for c in pick(signals(P, "SB4CE", today), held, MAX_POS - len(held)):
-        qty = size("SB4CE", c["close"], c["stop"], eq, cash)
+    held = set(led.loc[(led.book == "SB4CEKN") & (led.status == "open"), "ticker"])
+    eq, cash = equity("SB4CEKN"), cash_left("SB4CEKN", led)
+    lines, new = [f"SB4CEKN 15:20 {now:%d %b}: paper buys at the last price"], []
+    for c in pick(signals(P, "SB4CEKN", today), held, MAX_POS - len(held)):
+        qty = size("SB4CEKN", c["close"], c["stop"], eq, cash)
         if qty < 1 or c["close"] <= c["stop"]:
             continue
         cash -= qty * c["close"] * 1.002
         new.append(
             dict(
-                book="SB4CE",
+                book="SB4CEKN",
                 ticker=c["ticker"],
                 signal_date=today.date(),
                 entry_date=today.date(),
@@ -274,7 +275,7 @@ def job_close(now):
         lines.append(f"BUY {c['ticker'][:-3]} {qty} @ {c['close']:.2f} stop {c['stop']:.2f}")
     if new:
         save(pd.concat([led, pd.DataFrame(new)], ignore_index=True))
-    lines += due_today(P, ledger(), "SB4CE")
+    lines += due_today(P, ledger(), "SB4CEKN")
     return "\n".join(lines if len(lines) > 1 else [*lines, "no new signals"])
 
 

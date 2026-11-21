@@ -453,3 +453,13 @@ def test_kalman_gates():
     assert swing.book_trades(a, "SB4CEKS") == [] and swing.book_trades(a, "SB4CEKN") == base
     for b in ("SB4CEKN", "SB4CEKS", "SBEPCEKN", "SBEPCEKS"):
         assert swing.BOOKS[b][1:] == swing.BOOKS[b[:-2]][1:]
+
+
+def test_kalman_cache_follows_the_panel():
+    d = pd.bdate_range("2015-01-01", periods=400)
+    px = pd.DataFrame({"A": np.full(400, 50.0)}, index=d)
+    up, down = (pd.Series(np.linspace(100, 200, 400)[::k], index=d) for k in (1, -1))
+    for bench, want in ((up, True), (down, False), (up, True)):
+        P = {f: px for f in ("o", "h", "l", "c", "v")}
+        P.update(ok=px > 0, rs_rank=px, bench=bench.copy())  # fresh object, as in each live job
+        assert swing.arrays(P, "A")["kn"][-1] == want

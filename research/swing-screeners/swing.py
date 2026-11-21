@@ -60,7 +60,7 @@ def kal_up(x):
     return kalman(x, 50) > kalman(x, 150)
 
 
-_KN = {}  # id(bench) -> Nifty Kalman trend, computed once per panel
+_KN = {}  # Nifty Kalman trend, computed once per panel (bench series -> trend)
 
 
 def lag(x, k=1):
@@ -294,11 +294,10 @@ def arrays(P, tk):
     a["regime"] = (
         ((b > s50) & (s50 > s50.shift(10))).reindex(a["dates"], fill_value=False).to_numpy(bool)
     )
-    if id(b) not in _KN:
+    if _KN.get("b") is not b:  # holds b, so a new panel (live server) never reuses a stale id
         bb = b.dropna()
-        _KN.clear()
-        _KN[id(b)] = pd.Series(kal_up(bb.to_numpy()), bb.index)
-    a["kn"] = _KN[id(b)].reindex(a["dates"], fill_value=False).to_numpy(bool)
+        _KN.update(b=b, kn=pd.Series(kal_up(bb.to_numpy()), bb.index))
+    a["kn"] = _KN["kn"].reindex(a["dates"], fill_value=False).to_numpy(bool)
     a["ks"] = kal_up(a["c"])
     return a
 

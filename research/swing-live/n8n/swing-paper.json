@@ -1,5 +1,5 @@
 {
- "name": "Swing paper forward test (SB4CE, MIXRE)",
+ "name": "Swing paper forward test (SB4CEKN, MIXRE)",
  "nodes": [
   {
    "id": "t0",
@@ -56,7 +56,7 @@
   },
   {
    "id": "t1",
-   "name": "When 15:20 SB4CE scan",
+   "name": "When 15:20 SB4CEKN scan",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.2,
    "position": [
@@ -260,7 +260,7 @@
     ]
    ]
   },
-  "When 15:20 SB4CE scan": {
+  "When 15:20 SB4CEKN scan": {
    "main": [
     [
      {
