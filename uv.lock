@@ -91,6 +91,12 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.8" }]
 name = "axiom-data"
 version = "0.1.0"
 source = { editable = "packages/data" }
+dependencies = [
+    { name = "axiom-chartmath" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "axiom-chartmath", editable = "packages/chartmath" }]
 
 [[package]]
 name = "axiom-desk"

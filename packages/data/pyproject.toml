@@ -3,7 +3,7 @@ name = "axiom-data"
 version = "0.1.0"
 description = "Axiom Desk market data: dated F&O rules, vendor adapters, reconciliation and archive."
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = ["axiom-chartmath"]
 
 [build-system]
 requires = ["hatchling"]
