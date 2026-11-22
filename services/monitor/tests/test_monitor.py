@@ -2,14 +2,16 @@ import json
 import threading
 import urllib.error
 import urllib.request
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
-from axiom_data.vendors.dhan import Chain, DhanError, Leg, Side
+from axiom_data.vendors.dhan import Bar, Chain, DhanError, Leg, Side
 from axiom_monitor.config import Config, Underlying, load
+from axiom_monitor.runtime import Runtime
 from axiom_monitor.server import make_handler
 from axiom_monitor.tick import IST, Monitor, quotes_from, years_to_expiry
 from axiom_options.guards import Limits
@@ -79,6 +81,16 @@ class Fake:
         self, security_id: int, seg: str, instrument: str, start: date, end: date
     ) -> list[float]:
         return [24000 * (1.001 if i % 2 else 0.999) for i in range(30)]  # RV ~3%, below the ~13% IV
+
+    def daily_bars(
+        self, security_id: int, seg: str, instrument: str, start: date, end: date
+    ) -> list[Bar]:
+        return []
+
+    def intraday_5m(
+        self, security_id: int, seg: str, instrument: str, start: date, end: date
+    ) -> list[Bar]:
+        return []
 
 
 def strangle(pnl: float = -500.0) -> list[Leg]:
@@ -175,16 +187,23 @@ def test_expired_token_is_reported() -> None:
 def test_example_config_loads() -> None:
     cfg = load(Path(__file__).parents[1] / "monitor.example.json")
     assert cfg.underlyings[0].scrip == 13 and cfg.limits.max_loss == 25000
+    assert cfg.state_file.name == "state.json" and "~" not in str(cfg.state_file)
+    assert cfg.scrip_master is not None and cfg.pass_s == 5 and cfg.feed_stale_s == 30
 
 
 @pytest.fixture
-def server() -> Any:
-    httpd = ThreadingHTTPServer(
-        ("127.0.0.1", 0), make_handler(Monitor(Fake(strangle()), config()), "k3y")
-    )
+def server(tmp_path: Path) -> Any:
+    cfg = replace(config(), state_file=tmp_path / "state.json", pass_s=0.02)
+    rt = Runtime(Fake(strangle()), cfg, wall=lambda: NOW)
+    rt.start(NOW)
+    rt.step(NOW)
+    stop = threading.Event()
+    rt.start_loop(stop)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(rt, "k3y"))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"
     httpd.shutdown()
+    stop.set()
 
 
 def get(url: str, key: str | None) -> tuple[int, dict[str, Any]]:
@@ -200,8 +219,10 @@ def test_server_requires_key_and_serves_tick(server: str) -> None:
     assert get(server + "/health", None)[0] == 401
     assert get(server + "/health", "wrong")[0] == 401
     assert get(server + "/health", "k3y") == (200, {"ok": True})
-    status, body = get(server + "/tick", "k3y")
-    assert status == 200 and "books" in body
+    status, body = get(server + "/tick?after=0", "k3y")
+    assert status == 200 and "items" in body
+    status, body = get(server + "/state", "k3y")
+    assert status == 200 and "books" in body["snapshot"]
     assert get(server + "/nope", "k3y")[0] == 404
 
 

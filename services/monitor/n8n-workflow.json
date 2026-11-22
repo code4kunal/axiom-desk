@@ -21,7 +21,26 @@
       }
     },
     {
-      "name": "Market open?",
+      "name": "Evening every 10 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -160
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/10 19-22 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "In window?",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -30,7 +49,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// IST 09:15-15:30; the cron already limits to Mon-Fri 09-15h. NSE holidays are not filtered.\nconst ist = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));\nconst m = ist.getHours() * 60 + ist.getMinutes();\nreturn m >= 555 && m <= 930 ? [{ json: {} }] : [];"
+        "jsCode": "// IST 09:15-15:30 (minute trigger) and 19:00-22:30 (evening trigger), Mon-Fri. The monitor\n// knows NSE holidays and stays quiet on them; this only bounds when n8n asks.\n// Sends the outbox cursor: items at or below it were already delivered to Telegram.\nconst ist = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));\nconst m = ist.getHours() * 60 + ist.getMinutes();\nconst open = (m >= 555 && m <= 930) || (m >= 1140 && m <= 1350);\nconst s = $getWorkflowStaticData('global');\nreturn open ? [{ json: { after: s.cursor || 0 } }] : [];"
       }
     },
     {
@@ -42,7 +61,7 @@
         0
       ],
       "parameters": {
-        "url": "http://127.0.0.1:8787/tick",
+        "url": "=http://127.0.0.1:8787/tick?after={{ $json.after }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
@@ -67,7 +86,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Python de-duplicates guard alerts; this node de-duplicates errors, outages and unmatched legs.\nconst t = $input.first().json;\nconst s = $getWorkflowStaticData('global');\nconst out = [];\nif (s.down) out.push('Monitor back up: guards running again.');\ns.down = false;\nfor (const a of t.alerts_new || []) out.push(a.text);\nconst err = (t.errors || []).join('; ');\nif (err !== (s.lastError || '')) {\n  out.push(err ? 'MONITOR ERROR (guards partial or off): ' + err : 'Monitor errors cleared.');\n  s.lastError = err;\n}\nconst um = (t.unmatched_legs || []).join(', ');\nif (um !== (s.lastUnmatched || '')) {\n  if (um) out.push('NOT GUARDED, legs the monitor could not match: ' + um);\n  s.lastUnmatched = um;\n}\nreturn out.map(text => ({ json: { text } }));"
+        "jsCode": "// Python owns every number and de-duplicates guards and insights. This node sends outbox items\n// above the cursor, and de-duplicates errors, outages and unmatched legs. The cursor moves only\n// in Ack, after Telegram sent everything, so a failed send is retried on the next call.\nconst t = $input.first().json;\nconst s = $getWorkflowStaticData('global');\nconst cursor = s.cursor || 0;\nconst out = [];\nif (s.down) out.push('Monitor back up: guards running again.');\ns.down = false;\nfor (const i of t.items || []) if (i.seq > cursor) out.push(i.text);\nconst err = (t.errors || []).join('; ');\nif (err !== (s.lastError || '')) {\n  out.push(err ? 'MONITOR ERROR (numbers or guards partial or off): ' + err : 'Monitor errors cleared.');\n  s.lastError = err;\n}\nconst um = (t.unmatched_legs || []).join(', ');\nif (um !== (s.lastUnmatched || '')) {\n  if (um) out.push('NOT GUARDED, legs the monitor could not match: ' + um);\n  s.lastUnmatched = um;\n}\nconst last = Math.max(cursor, t.last_seq || 0);\nif (out.length) s.pending = last;\nelse {\n  s.cursor = last;\n  delete s.pending;\n}\nreturn out.map(text => ({ json: { text } }));"
       }
     },
     {
@@ -80,7 +99,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// One message per outage; the Alerts node sends the recovery.\nconst s = $getWorkflowStaticData('global');\nif (s.down) return [];\ns.down = true;\nconst e = $input.first().json;\nconst why = (e.error && (e.error.message || e.error)) || e.message || 'no response';\nreturn [{ json: { text: 'MONITOR DOWN, guards are NOT running: ' + why } }];"
+        "jsCode": "// One message per outage; the Alerts node sends the recovery. An outage run moves no cursor.\nconst s = $getWorkflowStaticData('global');\ndelete s.pending;\nif (s.down) return [];\ns.down = true;\nconst e = $input.first().json;\nconst why = (e.error && (e.error.message || e.error)) || e.message || 'no response';\nreturn [{ json: { text: 'MONITOR DOWN, guards are NOT running: ' + why } }];"
       }
     },
     {
@@ -106,6 +125,19 @@
       }
     },
     {
+      "name": "Ack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Runs only when Telegram sent every message; the next /tick carries the new cursor, which\n// tells the monitor to drop what was delivered.\nconst s = $getWorkflowStaticData('global');\nif (s.pending !== undefined) {\n  s.cursor = Math.max(s.cursor || 0, s.pending);\n  delete s.pending;\n}\nreturn [];"
+      }
+    },
+    {
       "name": "End of day 15:35",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -125,7 +157,7 @@
       }
     },
     {
-      "name": "Tick (EOD)",
+      "name": "State (EOD)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -133,7 +165,7 @@
         300
       ],
       "parameters": {
-        "url": "http://127.0.0.1:8787/tick",
+        "url": "http://127.0.0.1:8787/state",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
@@ -157,7 +189,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const t = $input.first().json;\nconst f = x => (x === null || x === undefined ? 'n/a' : x);\nconst lines = ['End of day ' + f(t.time), 'P&L ' + f(t.pnl)];\nfor (const b of t.books || []) {\n  lines.push(`${b.underlying}: P&L ${b.pnl}, delta ${f(b.delta)}, gamma ${f(b.gamma)}, ` +\n    `vega ${f(b.vega)}/vol pt, theta ${f(b.theta)}/day` +\n    (b.blind_legs && b.blind_legs.length ? `, BLIND: ${b.blind_legs.join(', ')}` : ''));\n}\nfor (const [u, v] of Object.entries(t.vol || {})) {\n  lines.push(`${u} vol: ATM IV ${f(v.atm_iv)}, RV20 ${f(v.rv20)}, VRP ${f(v.vrp)}`);\n}\nconst act = t.alerts_active || [];\nlines.push(act.length ? 'Open guards: ' + act.join('; ') : 'No open guards.');\nif ((t.errors || []).length) lines.push('Errors: ' + t.errors.join('; '));\nlines.push('Guards are NOT backtested.');\nreturn [{ json: { text: lines.join('\\n') } }];"
+        "jsCode": "// Reads /state, so the summary never drains the outbox. Python computed every number here.\nconst t = $input.first().json.snapshot || {};\nconst f = x => (x === null || x === undefined ? 'n/a' : x);\nconst lines = ['End of day ' + f(t.time), 'P&L ' + f(t.pnl)];\nif (t.book === 'off') lines.push('Book numbers and guards were OFF: positions did not load.');\nfor (const b of t.books || []) {\n  lines.push(`${b.underlying}: P&L ${b.pnl}, delta ${f(b.delta)}, gamma ${f(b.gamma)}, ` +\n    `vega ${f(b.vega)}/vol pt, theta ${f(b.theta)}/day` +\n    (b.blind_legs && b.blind_legs.length ? `, BLIND: ${b.blind_legs.join(', ')}` : ''));\n}\nfor (const [u, v] of Object.entries(t.vol || {})) {\n  lines.push(`${u} vol: ATM IV ${f(v.atm_iv)}, RV20 ${f(v.rv20)}, VRP ${f(v.vrp)}`);\n}\nconst m = t.market || {};\nif (m.straddle) {\n  const ls = m.locked_straddle;\n  lines.push(`Straddle ${m.straddle.strike}: ${m.straddle.premium} pts` +\n    (ls ? `; locked ${ls.strike} decay ${f(ls.decay)} pts (${ls.basis})` : ''));\n  lines.push(`PCR OI ${f(m.pcr && m.pcr.oi)}, volume ${f(m.pcr && m.pcr.volume)}, ` +\n    `max pain ${f(m.max_pain)}, expiry ${f(m.expiry)}`);\n}\nif (m.basis) lines.push(`Basis ${m.basis.points} pts, ${f(m.basis.annualised_pct)}% a year (a proxy)`);\nif (m.buildup) lines.push(`Futures build-up: ${m.buildup.label}, ${m.buildup.scope} (a proxy)`);\nfor (const [tf, k] of Object.entries(t.trend || {})) {\n  lines.push(k.status === 'ok'\n    ? `Kalman ${tf}: fast ${k.fast}, slow ${k.slow}, trend ${k.trend_up ? 'up' : 'down'} (not backtested)`\n    : `Kalman ${tf}: warming up`);\n}\nconst act = t.alerts_active || [];\nlines.push(act.length ? 'Open guards: ' + act.join('; ') : 'No open guards.');\nif ((t.errors || []).length) lines.push('Errors: ' + t.errors.join('; '));\nlines.push('Guards are NOT backtested.');\nreturn [{ json: { text: lines.join('\\n') } }];"
       }
     },
     {
@@ -188,14 +220,25 @@
       "main": [
         [
           {
-            "node": "Market open?",
+            "node": "In window?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Market open?": {
+    "Evening every 10 min": {
+      "main": [
+        [
+          {
+            "node": "In window?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "In window?": {
       "main": [
         [
           {
@@ -246,18 +289,29 @@
         ]
       ]
     },
-    "End of day 15:35": {
+    "Telegram": {
       "main": [
         [
           {
-            "node": "Tick (EOD)",
+            "node": "Ack",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Tick (EOD)": {
+    "End of day 15:35": {
+      "main": [
+        [
+          {
+            "node": "State (EOD)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "State (EOD)": {
       "main": [
         [
           {

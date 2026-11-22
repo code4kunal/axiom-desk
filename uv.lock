@@ -146,6 +146,7 @@ name = "axiom-monitor"
 version = "0.1.0"
 source = { editable = "services/monitor" }
 dependencies = [
+    { name = "axiom-chartmath" },
     { name = "axiom-data" },
     { name = "axiom-options" },
     { name = "axiom-quant" },
@@ -153,6 +154,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "axiom-chartmath", editable = "packages/chartmath" },
     { name = "axiom-data", editable = "packages/data" },
     { name = "axiom-options", editable = "packages/options" },
     { name = "axiom-quant", editable = "packages/quant" },
