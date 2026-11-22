@@ -715,3 +715,144 @@ def test_bad_insight_override_fails_config_load(tmp_path: Path, insights: Any, w
 
     with pytest.raises(ValueError, match=words.replace("(", r"\(")):
         load(write_config(tmp_path, insights))
+
+
+# --- feed off, error delivery, restarts, frozen prices, missed closes -------------------
+
+
+@pytest.mark.parametrize("cause", ["feed_stale", "token_expired"])
+def test_guards_and_insights_hold_while_the_feed_is_off_and_resume_after(
+    tmp_path: Path, cause: str
+) -> None:
+    from axiom_data.vendors.dhan_feed import FeedState, Status
+
+    fake = Fake()
+    fake.legs = []  # guards clear before the outage
+    wall = [at(10, 0)]
+    rt = make(tmp_path, fake, at(10, 0), wall)
+    feed_prices(rt)  # also opens the 10:00 spot bar, which closes at 10:05
+    rt.step(at(10, 0))
+    assert rt.drain(0)["items"] == [] and rt.insights.to_json() == "{}"
+    if cause == "token_expired":
+        rt.on_event(Status(FeedState.WAIT_TOKEN, 807))
+        rt.step(at(10, 0, 1))
+        assert rt.state()["snapshot"]["market"]["basis"] is None  # prices still seconds old
+    fake.legs = Fake().legs  # a short put that breaches the delta limit: a guard would open
+    for s in range(31, 400, 30):  # past 10:05: a new closed bar would move the insights
+        rt.step(at(10, 0) + timedelta(seconds=s))
+    snap = rt.state()["snapshot"]
+    assert snap["off"] == cause and snap["guards"] == "off"
+    items = rt.drain(0)["items"]
+    assert [i for i in items if i["kind"] in ("alert", "insight")] == []
+    assert rt.insights.to_json() == "{}"
+    wall[0] = at(10, 7)
+    if cause == "token_expired":
+        rt.on_event(Status(FeedState.LIVE))
+    rt.on_event(Ticker(0, 13, 24150.0, 0))
+    rt.step(at(10, 7))
+    items = rt.drain(0)["items"]
+    assert statuses(items, "feed_back") and [i for i in items if i["kind"] == "alert"]
+    assert rt.state()["snapshot"]["guards"] == "on"
+
+
+def test_a_one_pass_error_reaches_the_outbox_once(tmp_path: Path) -> None:
+    class NoDaily(Fake):
+        def daily_bars(
+            self, security_id: int, seg: str, instrument: str, start: date, end: date
+        ) -> list[Bar]:
+            raise DhanError(500, "/charts/historical", "upstream down")
+
+    rt = make(tmp_path, NoDaily(), at(10, 0))
+    for s in range(0, 30, 5):
+        rt.step(at(10, 0, s))
+    got = statuses(rt.drain(0)["items"], "error")
+    assert len(got) == 1 and "daily history" in got[0]["text"]
+    assert not any("daily history" in e for e in rt.state()["snapshot"]["errors"])
+
+
+def test_a_one_pass_error_that_recurs_is_queued_once_a_day(tmp_path: Path) -> None:
+    def down(day: date) -> FetchResult:
+        raise OSError("nse unreachable")
+
+    rt = Runtime(
+        Fake(), cfg(tmp_path), contracts=CONTRACTS, participant=down, wall=lambda: at(19, 0)
+    )
+    rt.start(at(19, 0))
+    for m in (0, 10, 20):  # each pass is 10 minutes apart, so each one fetches and fails
+        rt.step(at(19, m))
+    got = [i for i in statuses(rt.drain(0)["items"], "error") if "participant OI" in i["text"]]
+    assert len(got) == 1 and "nse unreachable" in got[0]["text"]
+
+
+def test_restart_during_an_outage_neither_repeats_stale_nor_drops_back(tmp_path: Path) -> None:
+    wall = [at(10, 0)]
+    rt = make(tmp_path, Fake(), at(10, 0), wall)
+    feed_prices(rt)
+    for s in (0, 31):
+        rt.step(at(10, 0, s))
+    assert len(statuses(rt.drain(0)["items"], "feed_stale")) == 1
+    rt.drain(rt.drain(0)["last_seq"])
+
+    wall[0] = at(10, 2)
+    rt2 = make(tmp_path, Fake(), at(10, 2), wall)
+    for s in (0, 31, 45):  # the outage outlives the restart
+        rt2.step(at(10, 2, s))
+    items = rt2.drain(0)["items"]
+    assert statuses(items, "feed_stale") == [] and statuses(items, "feed_back") == []
+    assert rt2.state()["snapshot"]["off"] == "feed_stale"
+
+    wall[0] = at(10, 3)
+    rt3 = make(tmp_path, Fake(), at(10, 3), wall)
+    rt3.on_event(Ticker(0, 13, 24150.0, 0))
+    rt3.step(at(10, 3))
+    assert len(statuses(rt3.drain(0)["items"], "feed_back")) == 1
+
+
+def test_restart_after_the_participant_window_does_not_repeat_the_late_message(
+    tmp_path: Path,
+) -> None:
+    def fetch(day: date) -> FetchResult:
+        return FetchResult(FetchStatus.LATE, None)
+
+    rt = Runtime(Fake(), cfg(tmp_path), contracts=CONTRACTS, participant=fetch)
+    rt.start(at(22, 5))
+    rt.step(at(22, 5))
+    assert len(statuses(rt.drain(0)["items"], "participant_late")) == 1
+    rt.drain(rt.drain(0)["last_seq"])
+    rt2 = Runtime(Fake(), cfg(tmp_path), contracts=CONTRACTS, participant=fetch)
+    rt2.start(at(22, 30))
+    rt2.step(at(22, 30))
+    assert statuses(rt2.drain(0)["items"], "participant_late") == []
+
+
+def test_basis_and_buildup_blank_when_the_futures_price_is_older_than_the_stale_limit(
+    tmp_path: Path,
+) -> None:
+    wall = [at(10, 0)]
+    rt = make(tmp_path, Fake(), at(10, 0), wall)
+    feed_prices(rt)
+    rt.step(at(10, 0, 10))
+    m = rt.state()["snapshot"]["market"]
+    assert m["basis"]["age_s"] == 10.0 and m["buildup"]["age_s"] == 10.0
+    wall[0] = at(10, 0, 45)
+    rt.on_event(Ticker(0, 13, 24150.0, 0))  # spot keeps the feed alive; futures froze at 10:00
+    rt.step(at(10, 0, 45))
+    snap = rt.state()["snapshot"]
+    assert snap["off"] is None
+    assert snap["market"]["basis"] is None and snap["market"]["buildup"] is None
+    assert any("45 s old" in e for e in snap["errors"])
+
+
+def test_sleeping_over_the_close_still_adds_that_day_s_daily_bar(tmp_path: Path) -> None:
+    fake = Fake()
+    wall = [at(14, 50)]
+    rt = make(tmp_path, fake, at(14, 50), wall)
+    rt.step(at(14, 50))
+    assert rt.daily[-1].ts.date() < TODAY
+    later = date(2026, 11, 25)  # the lid opens two days later (the 24th is a holiday)
+    fake.until = at(10, 0, day=later)
+    send(rt, at(10, 0, day=later), 24145.0)
+    rt.step(at(10, 0, day=later))
+    assert rt.state()["snapshot"]["off"] is None
+    days = [b["t"][:10] for b in rt.state()["bars_daily"]]
+    assert days[-1] == TODAY.isoformat() and days.count(TODAY.isoformat()) == 1

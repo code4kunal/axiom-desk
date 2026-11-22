@@ -142,6 +142,8 @@ class Runtime:
         self.seq = int(wall().timestamp() * 1000)
         self.ref: dict[str, Any] | None = None
         self.participant_done: date | None = None
+        self.off: str | None = None
+        self._pt_late_told: date | None = None
         self._load()
         self._alerts_saved = self._alerts_rows()  # copied in the loop thread, which owns the book
         self.snapshot: dict[str, Any] = {}
@@ -152,7 +154,6 @@ class Runtime:
         self.bars5: list[Bar] = []
         self.forming: Bar | None = None
         self.daily: list[Bar] = []
-        self.off: str | None = None
         self.started: datetime | None = None
         self.last_pass_wall: datetime | None = None
         self.last_pass_mono: float | None = None
@@ -167,8 +168,8 @@ class Runtime:
         self._pt_next: datetime | None = None
         self._pt_rows: dict[date, dict[str, ParticipantRow]] = {}
         self._pt_view: dict[str, Any] | None = None
-        self._pt_late_told: date | None = None
         self._start_errors: list[str] = []
+        self._told_errors: set[tuple[date, str]] = set()
 
     def _load(self) -> None:
         path = self.config.state_file
@@ -187,6 +188,9 @@ class Runtime:
         self.ref = raw.get("straddle_ref")
         done = raw.get("participant_done")
         self.participant_done = date.fromisoformat(done) if done else None
+        self.off = raw.get("off")
+        late = raw.get("participant_late_told")
+        self._pt_late_told = date.fromisoformat(late) if late else None
 
     def _alerts_rows(self) -> list[list[Any]]:
         active: dict[tuple[str, str], float] = asdict(self.monitor.alerts)["_active"]
@@ -204,6 +208,10 @@ class Runtime:
             "participant_done": None
             if self.participant_done is None
             else self.participant_done.isoformat(),
+            "off": self.off,
+            "participant_late_told": None
+            if self._pt_late_told is None
+            else self._pt_late_told.isoformat(),
         }
         text = json.dumps(data, sort_keys=True)
         if text == self._last_saved:
@@ -317,7 +325,7 @@ class Runtime:
             elif isinstance(ev, OpenInterest):
                 p["oi"] = float(ev.oi)
             elif isinstance(ev, Ticker | FeedQuote):
-                p["ltp"] = ev.ltp
+                p["ltp"], p["at"] = ev.ltp, t.timestamp()
                 if isinstance(ev, Full):
                     p["oi"] = float(ev.oi)
                 if ev.security_id == self.u.scrip and self._in_session(t):
@@ -344,6 +352,12 @@ class Runtime:
             return "subscription_lapsed" if self.feed_code == 806 else "feed_halted"
         if self.feed_state is FeedState.WAIT_TOKEN:
             return "token_expired"
+        if (
+            self.off is not None
+            and self.last_packet is None
+            and (in_session or self.off != "feed_stale")
+        ):
+            return self.off  # restored from the state file: only a packet proves the feed is back
         if in_session:
             base = self.last_packet or self.started or now
             base = max(base, datetime.combine(now.date(), OPEN, IST))
@@ -356,7 +370,7 @@ class Runtime:
         today = now.date()
         trading = self._is_trading(today)
         in_session = self._in_session(now)
-        errors = list(self._start_errors)
+        once = list(self._start_errors)
         self._start_errors.clear()
         with self._lock:
             prev = self.last_pass_wall
@@ -386,11 +400,16 @@ class Runtime:
         snap = self.monitor.tick(now, guards=self.off is None)
         if refill and trading:
             self._fill(now)
-        errors += self._reference(now, trading)
-        errors += self._participant_pass(now)
+        once += self._reference(now, trading)
+        once += self._participant_pass(now)
         with self._lock:
+            # a one-pass error leaves the snapshot before n8n polls: queue it, once per text a day
+            for e in once:
+                if (today, e) not in self._told_errors:
+                    self._told_errors.add((today, e))
+                    self._push(now, "status", f"Monitor error: {e}", status="error")
             market = snap["market"].get(self.u.name, {})
-            errors += self._feed_numbers(now, market)
+            errors = once + self._feed_numbers(now, market)
             self._locked(now, market)
             trend = self._trend()
             for a in snap["alerts_new"]:
@@ -482,16 +501,25 @@ class Runtime:
             near, nxt = self._near_next_future(today)
         except LookupError as e:
             return [f"futures: {e} (scrip master missing or stale)"]
-        spot = self.prices.get(self.u.scrip, {}).get("ltp") or market.get("spot")
+        if self.off is not None:
+            return ["futures: live feed off, basis and build-up are off until it clears"]
+        stale = self.config.feed_stale_s
+        sp = self.prices.get(self.u.scrip, {})
+        fresh_spot = "ltp" in sp and now.timestamp() - sp["at"] <= stale
+        spot = sp["ltp"] if fresh_spot else market.get("spot")
         n, x = self.prices.get(near.security_id, {}), self.prices.get(nxt.security_id, {})
         if spot is None or "ltp" not in n:
             return ["futures: no live price yet for spot or the near-month future"]
+        age = round(now.timestamp() - n["at"], 1)
+        if age > stale and self._in_session(now):
+            return [f"futures: near-month price is {age:g} s old; basis and build-up are off"]
         b = basis(spot, n["ltp"], near.expiry, today, now)
         market["basis"] = {
             "expiry": near.expiry.isoformat(),
             "points": round(b.points, 2),
             "annualised_pct": _round(b.annualised_pct),
             "label": "intraday, a proxy",
+            "age_s": age,
         }
 
         def quote(q: dict[str, float], expiry: date) -> FutureQuote | None:
@@ -511,6 +539,7 @@ class Runtime:
             "oi_change": bu.oi_change,
             "price_change": round(bu.price_change, 2),
             "note": "intraday OI, a proxy",
+            "age_s": age,
         }
         return []
 
@@ -536,27 +565,29 @@ class Runtime:
         return out
 
     def _daily_close(self, now: datetime) -> None:
-        """After the close, today's 5-minute bars become today's daily bar."""
+        """Each closed session's 5-minute bars become its daily bar, missed closes included."""
         today = now.date()
-        if now.astimezone(IST).time() < CLOSE or (self.daily and _day(self.daily[-1]) >= today):
-            return
-        bars = [b for b in self.bars5 if _day(b) == today]
-        if not bars:
-            return
-        self.daily.append(
-            Bar(
-                datetime.combine(today, OPEN, IST),
-                bars[0].open,
-                max(b.high for b in bars),
-                min(b.low for b in bars),
-                bars[-1].close,
-                sum(b.volume for b in bars),
-            )
+        last = _day(self.daily[-1]) if self.daily else date.min
+        closed = now.astimezone(IST).time() >= CLOSE
+        days = sorted(
+            d for d in {_day(b) for b in self.bars5} if d > last and (d < today or closed)
         )
-        k = compute("kalman_trend", self.daily)
-        close = datetime.combine(today, CLOSE, IST)
-        inputs = {"kalman_fast_daily": k["fast"][-1], "kalman_slow_daily": k["slow"][-1]}
-        self._insight(now, "kalman_cross_daily", close, inputs)
+        for d in days:
+            bars = [b for b in self.bars5 if _day(b) == d]
+            self.daily.append(
+                Bar(
+                    datetime.combine(d, OPEN, IST),
+                    bars[0].open,
+                    max(b.high for b in bars),
+                    min(b.low for b in bars),
+                    bars[-1].close,
+                    sum(b.volume for b in bars),
+                )
+            )
+            k = compute("kalman_trend", self.daily)
+            close = datetime.combine(d, CLOSE, IST)
+            inputs = {"kalman_fast_daily": k["fast"][-1], "kalman_slow_daily": k["slow"][-1]}
+            self._insight(now, "kalman_cross_daily", close, inputs)
 
     def _insight(self, now: datetime, rule_id: str, close: datetime, inputs: Inputs) -> None:
         ins = self.insights.evaluate(rule_id, close, inputs)
