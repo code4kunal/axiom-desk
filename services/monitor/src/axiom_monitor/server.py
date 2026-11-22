@@ -1,11 +1,13 @@
 """Local HTTP server for n8n and the desk: GET /tick?after=<seq>, GET /state and GET /health.
 
 /tick returns outbox items after the cursor and acknowledges (drops) the ones at or below it; it
-answers 503 when the compute loop has stopped or its last pass is stale. /state is a pure read.
+answers 503 when the compute loop has stopped or its last pass is stale. /state is a pure read that
+answers 200 even then, with the loop health under "loop": clients must check loop.ok.
 
 Binds 127.0.0.1 only. Secrets come from the environment: DHAN_CLIENT_ID, DHAN_TOKEN_FILE (or
-DHAN_ACCESS_TOKEN), and optional MONITOR_KEY, which callers must send as X-Monitor-Key. Every
-response is scrubbed of those values in case an upstream error echoed one back.
+DHAN_ACCESS_TOKEN), and MONITOR_KEY, which every request must send as X-Monitor-Key: without it
+any web page could fire GET /tick?after=<n> at 127.0.0.1 and drop pending alerts. Every response
+is scrubbed of those values in case an upstream error echoed one back.
 """
 
 import argparse
@@ -43,8 +45,11 @@ def scrub(o: Any, secrets: list[str]) -> Any:
 
 
 def make_handler(
-    runtime: Runtime, key: str | None, secrets: Callable[[], list[str]] = list
+    runtime: Runtime, key: str, secrets: Callable[[], list[str]] = list
 ) -> type[BaseHTTPRequestHandler]:
+    if not key:
+        raise ValueError("an empty key would let any request through")
+
     class Handler(BaseHTTPRequestHandler):
         def _send(self, status: int, body: dict[str, Any]) -> None:
             data = json.dumps(scrub(body, [s for s in secrets() if s])).encode()
@@ -55,9 +60,7 @@ def make_handler(
             self.wfile.write(data)
 
         def do_GET(self) -> None:
-            if key is not None and not hmac.compare_digest(
-                self.headers.get("X-Monitor-Key", ""), key
-            ):
+            if not hmac.compare_digest(self.headers.get("X-Monitor-Key", ""), key):
                 self._send(401, {"error": "bad or missing X-Monitor-Key"})
                 return
             url = urlsplit(self.path)
@@ -67,7 +70,7 @@ def make_handler(
                 self._send(200, runtime.state())
             elif url.path == "/tick":
                 raw = parse_qs(url.query).get("after", [None])[0]
-                if raw is not None and not raw.isdigit():
+                if raw is not None and not (raw.isascii() and raw.isdigit()):
                     self._send(400, {"error": "after must be a whole number"})
                     return
                 health = runtime.health()
@@ -89,10 +92,12 @@ def main() -> None:
     ap.add_argument("--config", type=Path, default=Path("services/monitor/monitor.json"))
     ap.add_argument("--port", type=int, default=8787)
     args = ap.parse_args()
+    key = os.environ.get("MONITOR_KEY", "")
+    if not key:
+        raise SystemExit("set MONITOR_KEY (README step 3): the monitor will not serve without it")
     config = load(args.config)
     client_id = os.environ.get("DHAN_CLIENT_ID", "")
     tokens = TokenProvider.from_env()
-    key = os.environ.get("MONITOR_KEY") or None
     contracts = (
         parse_scrip_master(config.scrip_master, tuple(u.name for u in config.underlyings))
         if config.scrip_master is not None
@@ -113,10 +118,10 @@ def main() -> None:
         try:
             current = tokens.token()
         except OSError:  # token file mid-rotation: scrub the ones already seen
-            return [client_id, key or "", *seen]
+            return [client_id, key, *seen]
         if current not in seen:
             seen.append(current)
-        return [client_id, key or "", *seen]
+        return [client_id, key, *seen]
 
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(runtime, key, secrets))
     print(f"axiom-monitor on http://127.0.0.1:{args.port} (GET /tick?after=<seq>, /state, /health)")

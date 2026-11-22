@@ -1,4 +1,7 @@
 import json
+import shutil
+import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -12,6 +15,7 @@ import pytest
 from axiom_data.vendors.dhan import Bar, Chain, DhanError, Leg, Side
 from axiom_monitor.config import Config, Underlying, load
 from axiom_monitor.runtime import Runtime
+from axiom_monitor.server import main as server_main
 from axiom_monitor.server import make_handler
 from axiom_monitor.tick import IST, Monitor, quotes_from, years_to_expiry
 from axiom_options.guards import Limits
@@ -224,6 +228,177 @@ def test_server_requires_key_and_serves_tick(server: str) -> None:
     status, body = get(server + "/state", "k3y")
     assert status == 200 and "books" in body["snapshot"]
     assert get(server + "/nope", "k3y")[0] == 404
+
+
+def test_server_refuses_to_start_without_a_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("MONITOR_KEY", raising=False)
+    monkeypatch.setattr(sys, "argv", ["axiom-monitor", "--config", str(tmp_path / "none.json")])
+    with pytest.raises(SystemExit, match="MONITOR_KEY"):
+        server_main()
+    rt = Runtime(Fake([]), replace(config(), state_file=tmp_path / "state.json"), wall=lambda: NOW)
+    with pytest.raises(ValueError, match="key"):
+        make_handler(rt, "")
+
+
+def test_keyless_or_wrong_key_tick_never_drains_the_outbox(tmp_path: Path) -> None:
+    cfg = replace(config(max_abs_delta=1.0), state_file=tmp_path / "state.json", pass_s=0.02)
+    rt = Runtime(Fake(strangle(pnl=-30_000)), cfg, wall=lambda: NOW)
+    rt.start(NOW)
+    rt.step(NOW)
+    stop = threading.Event()
+    rt.start_loop(stop)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(rt, "k3y"))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        status, before = get(url + "/tick", "k3y")
+        assert status == 200 and before["items"]
+        for key in (None, "wrong"):
+            for path in ("/tick?after=99999999999999999", "/state", "/health"):
+                status, body = get(url + path, key)
+                assert status == 401 and body == {"error": "bad or missing X-Monitor-Key"}
+        assert get(url + "/tick", "k3y")[1]["items"] == before["items"]
+    finally:
+        httpd.shutdown()
+        stop.set()
+
+
+def test_tick_rejects_a_non_ascii_digit_cursor(server: str) -> None:
+    assert get(server + "/tick?after=%C2%B2", "k3y") == (
+        400,
+        {"error": "after must be a whole number"},
+    )
+
+
+# --- n8n Code nodes, run in node, with a Telegram that can fail ------------------------
+
+WORKFLOW = Path(__file__).parents[1] / "n8n-workflow.json"
+FLOW = """
+const fs = require('fs');
+const { code, steps } = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const s = {};
+const run = (name, items) => new Function('$input', '$getWorkflowStaticData', code[name])(
+  { first: () => items[0], all: () => items }, () => s);
+const delivered = [];
+const states = [];
+for (const st of steps) {
+  let out = run(st.node, [{ json: st.payload }]);
+  if (out.length && code.Join) out = run('Join', out);
+  let ok = true;
+  for (const [n, o] of out.entries()) {  // Telegram sends item by item, stops at a failure
+    if (n === st.fail_at) { ok = false; break; }
+    delivered.push(o.json.text);
+  }
+  if (ok && out.length) run('Ack', out);
+  states.push(JSON.parse(JSON.stringify(s)));
+}
+console.log(JSON.stringify({ delivered, states }));
+"""
+
+
+def run_flow(tmp_path: Path, steps: list[dict[str, Any]]) -> dict[str, Any]:
+    wf: dict[str, Any] = json.loads(WORKFLOW.read_text())
+    code = {
+        n["name"]: n["parameters"]["jsCode"] for n in wf["nodes"] if "jsCode" in n["parameters"]
+    }
+    case, script = tmp_path / "flow.json", tmp_path / "flow.js"
+    case.write_text(json.dumps({"code": code, "steps": steps}))
+    script.write_text(FLOW)
+    node = shutil.which("node")
+    assert node is not None, "node is needed to run the n8n Code nodes"
+    done = subprocess.run(
+        [node, str(script), str(case)], capture_output=True, text=True, timeout=30
+    )
+    assert done.returncode == 0, done.stderr
+    out: dict[str, Any] = json.loads(done.stdout)
+    return out
+
+
+def tick_payload(*texts: str, errors: tuple[str, ...] = ()) -> dict[str, Any]:
+    items = [{"seq": 100 + i, "text": t} for i, t in enumerate(texts)]
+    return {"items": items, "last_seq": 100 + len(texts) - 1, "errors": list(errors)}
+
+
+def test_n8n_failed_send_moves_no_state_and_a_good_send_never_repeats(tmp_path: Path) -> None:
+    p = tick_payload("guard A", "guard B", "guard C", errors=("token expired",))
+    down = {"error": {"message": "connect ECONNREFUSED"}}
+    got = run_flow(
+        tmp_path,
+        [
+            {"node": "Alerts", "payload": p, "fail_at": 0},  # the send fails outright
+            {"node": "Alerts", "payload": p, "fail_at": 1},  # fails after one message, if any
+            {"node": "Alerts", "payload": p},
+            {"node": "Down", "payload": down, "fail_at": 0},
+            {"node": "Down", "payload": down},
+            {"node": "Down", "payload": down},
+            {"node": "Alerts", "payload": p, "fail_at": 0},
+            {"node": "Alerts", "payload": p},
+        ],
+    )
+    states, sent = got["states"], "\n\n".join(got["delivered"])
+    assert set(states[0]) <= {"pending"}  # a failed send commits nothing
+    assert states[1]["cursor"] == 102 and states[1]["lastError"] == "token expired"
+    for text in ("guard A", "guard B", "guard C", "MONITOR ERROR", "Monitor back up"):
+        assert sent.count(text) == 1, text
+    assert sent.count("MONITOR DOWN") == 1 and states[3].get("down") is not True
+    assert states[4]["down"] is True and states[6]["down"] is True and states[7]["down"] is False
+
+
+def test_n8n_one_run_stays_under_the_telegram_limit_and_sends_the_rest_next(
+    tmp_path: Path,
+) -> None:
+    texts = [f"insight {i:02d} " + "x" * 600 for i in range(12)]
+    p = tick_payload(*texts)
+    got = run_flow(tmp_path, [{"node": "Alerts", "payload": p}] * 3)
+    assert all(len(m) <= 4096 for m in got["delivered"])
+    sent = "\n\n".join(got["delivered"])
+    assert all(sent.count(t) == 1 for t in texts)
+    assert got["states"][-1]["cursor"] == p["last_seq"]
+
+
+def test_eod_summary_says_stale_when_the_loop_is_down(tmp_path: Path) -> None:
+    cfg = replace(config(), state_file=tmp_path / "state.json", pass_s=0.02, loop_stale_s=60.0)
+    rt = Runtime(Fake(strangle()), cfg, wall=lambda: NOW)
+    rt.start(NOW)
+    rt.step(NOW)
+    stop = threading.Event()
+    loop = rt.start_loop(stop)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(rt, "k3y"))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/state"
+    try:
+        status, live = get(url, "k3y")
+        stop.set()
+        loop.join(5)
+        status_dead, dead = get(url, "k3y")
+    finally:
+        httpd.shutdown()
+    assert status == status_dead == 200  # a screen still reads the last state
+    assert live["loop"]["ok"] is True and dead["loop"]["ok"] is False
+    assert dead["loop"]["alive"] is False and "pass_age_s" in dead["loop"]
+
+    wf: dict[str, Any] = json.loads(WORKFLOW.read_text())
+    (summary,) = [n["parameters"]["jsCode"] for n in wf["nodes"] if n["name"] == "Summary"]
+    script = tmp_path / "summary.js"
+    script.write_text(
+        "const fs = require('fs');\n"
+        "const [code, body] = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));\n"
+        "const out = new Function('$input', code)({ first: () => ({ json: body }) });\n"
+        "console.log(JSON.stringify(out[0].json.text));\n"
+    )
+    node = shutil.which("node")
+    assert node is not None
+    texts: list[str] = []
+    for body in (live, dead):
+        case = tmp_path / "case.json"
+        case.write_text(json.dumps([summary, body]))
+        done = subprocess.run([node, str(script), str(case)], capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        texts.append(json.loads(done.stdout))
+    assert texts[0].startswith("End of day") and "STALE" not in texts[0]
+    assert texts[1].startswith("STALE") and "compute loop stopped" in texts[1]
 
 
 def test_quote_quality_marks_wide_and_untraded_strikes() -> None:

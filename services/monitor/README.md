@@ -24,7 +24,9 @@ n8n sends back the last `seq` it delivered, so a failed Telegram send is retried
 re-sends only what was never delivered. A plain `/tick` without `after` only reads.
 `/tick` answers 503 when the compute loop has stopped or its last pass is older than
 `loop_stale_s`, which n8n reports as MONITOR DOWN. `GET /state` is a pure read: the snapshot plus
-the last 4 sessions of 5-minute bars, the daily bars and both Kalman lines.
+the last 4 sessions of 5-minute bars, the daily bars and both Kalman lines. It answers 200 even
+when the loop is dead, so a screen can still show the last state; check `loop.ok` (with
+`loop.alive`, `loop.pass_age_s` and `loop.error`) before treating the numbers as current.
 
 ## 1. Config
 
@@ -65,6 +67,10 @@ export DHAN_CLIENT_ID=...
 export DHAN_TOKEN_FILE=~/.axiom-monitor/dhan-token   # write the token here, chmod 600
 export MONITOR_KEY="$(openssl rand -hex 16)"; echo "$MONITOR_KEY"
 ```
+
+`MONITOR_KEY` is required: the monitor refuses to start without it, and every endpoint, `/health`
+included, answers 401 to a request without the right `X-Monitor-Key`. A keyless `/tick?after=<n>`
+would let any web page you open drop your pending alerts.
 
 `DHAN_ACCESS_TOKEN` still works when no token file is set, but it cannot refresh without a
 restart. No secret is logged, printed, saved to the state file or returned by `/tick` or
@@ -111,9 +117,11 @@ If you use Docker, change both HTTP nodes to `http://host.docker.internal:8787` 
 5. Activate the workflow. The cursor and de-duplication use workflow static data, which persists
    only in active runs, not manual test runs.
 
-The cursor moves only in the `Ack` node, after Telegram sent every message of a run. If one send
-in a run fails, the whole run is retried on the next call, so earlier messages of that run can
-arrive twice.
+Each run sends one Telegram message (the `Join` node), kept under Telegram's 4096-character
+limit; what does not fit goes on the next call. The cursor and the de-duplication state (errors,
+unmatched legs, MONITOR DOWN and back up) move only in the `Ack` node, after that message was
+sent. A failed send changes nothing and is retried whole on the next call; a sent one is never
+repeated.
 
 ## What you get on Telegram
 
@@ -127,7 +135,7 @@ arrive twice.
 | `/tick` unreachable or the compute loop stopped | `MONITOR DOWN, guards are NOT running` once, then `Monitor back up` |
 | Token expired or a call fails | `MONITOR ERROR ...` once per distinct error |
 | A leg can't be matched | `NOT GUARDED, legs the monitor could not match: ...` once per change |
-| 15:35 IST, Mon–Fri | Summary read from `/state` (it never drains the outbox) |
+| 15:35 IST, Mon–Fri | Summary read from `/state` (it never drains the outbox); headed `STALE, MONITOR DOWN` with the last-pass time when the loop is not running |
 
 n8n calls `/tick` every minute 09:15–15:30 IST and every 10 minutes 19:00–22:30 IST, Mon–Fri.
 The monitor knows NSE holidays: on a holiday it builds no bars, sends no insights and does not

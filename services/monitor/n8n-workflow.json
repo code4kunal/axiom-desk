@@ -86,7 +86,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Python owns every number and de-duplicates guards and insights. This node sends outbox items\n// above the cursor, and de-duplicates errors, outages and unmatched legs. The cursor moves only\n// in Ack, after Telegram sent everything, so a failed send is retried on the next call.\nconst t = $input.first().json;\nconst s = $getWorkflowStaticData('global');\nconst cursor = s.cursor || 0;\nconst out = [];\nif (s.down) out.push('Monitor back up: guards running again.');\ns.down = false;\nfor (const i of t.items || []) if (i.seq > cursor) out.push(i.text);\nconst err = (t.errors || []).join('; ');\nif (err !== (s.lastError || '')) {\n  out.push(err ? 'MONITOR ERROR (numbers or guards partial or off): ' + err : 'Monitor errors cleared.');\n  s.lastError = err;\n}\nconst um = (t.unmatched_legs || []).join(', ');\nif (um !== (s.lastUnmatched || '')) {\n  if (um) out.push('NOT GUARDED, legs the monitor could not match: ' + um);\n  s.lastUnmatched = um;\n}\nconst last = Math.max(cursor, t.last_seq || 0);\nif (out.length) s.pending = last;\nelse {\n  s.cursor = last;\n  delete s.pending;\n}\nreturn out.map(text => ({ json: { text } }));"
+        "jsCode": "// Python owns every number and de-duplicates guards and insights. This node sends outbox items\n// above the cursor, and de-duplicates errors, outages and unmatched legs. It commits nothing:\n// the new cursor and dedup state wait in s.pending until Ack, which runs only after Telegram\n// sent the run's single joined message, so a failed send is retried whole and a sent one is\n// never repeated.\nconst LIMIT = 4000; // Telegram rejects a message over 4096 characters\nconst t = $input.first().json;\nconst s = $getWorkflowStaticData('global');\nconst cursor = s.cursor || 0;\nconst parts = [];\nif (s.down) parts.push({ text: 'Monitor back up: guards running again.', state: { down: false } });\nconst err = (t.errors || []).join('; ');\nif (err !== (s.lastError || '')) parts.push({\n  text: err ? 'MONITOR ERROR (numbers or guards partial or off): ' + err : 'Monitor errors cleared.',\n  state: { lastError: err },\n});\nconst um = (t.unmatched_legs || []).join(', ');\nif (um !== (s.lastUnmatched || '')) parts.push({\n  text: um ? 'NOT GUARDED, legs the monitor could not match: ' + um : '',\n  state: { lastUnmatched: um },\n});\nfor (const i of t.items || []) if (i.seq > cursor) parts.push({ text: i.text, state: { cursor: i.seq } });\n// Join sends one message, so take parts in order while they fit; the rest go on the next call.\nconst out = [];\nconst staged = {};\nlet size = 0;\nlet taken = 0;\nfor (const p of parts) {\n  const text = p.text.length > LIMIT ? p.text.slice(0, LIMIT - 1) + '…' : p.text;\n  const add = text ? text.length + (out.length ? 2 : 0) : 0;\n  if (out.length && size + add > LIMIT) break;\n  size += add;\n  if (text) out.push(text);\n  Object.assign(staged, p.state);\n  taken += 1;\n}\nif (taken === parts.length) staged.cursor = Math.max(cursor, t.last_seq || 0);\nif (out.length) s.pending = staged;\nelse {\n  Object.assign(s, staged);\n  delete s.pending;\n}\nreturn out.map(text => ({ json: { text } }));"
       }
     },
     {
@@ -99,7 +99,20 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// One message per outage; the Alerts node sends the recovery. An outage run moves no cursor.\nconst s = $getWorkflowStaticData('global');\ndelete s.pending;\nif (s.down) return [];\ns.down = true;\nconst e = $input.first().json;\nconst why = (e.error && (e.error.message || e.error)) || e.message || 'no response';\nreturn [{ json: { text: 'MONITOR DOWN, guards are NOT running: ' + why } }];"
+        "jsCode": "// One message per outage; the Alerts node sends the recovery. An outage run moves no cursor, and\n// down is committed only in Ack, so a failed send says MONITOR DOWN again on the next call.\nconst s = $getWorkflowStaticData('global');\ndelete s.pending;\nif (s.down) return [];\ns.pending = { down: true };\nconst e = $input.first().json;\nconst why = (e.error && (e.error.message || e.error)) || e.message || 'no response';\nreturn [{ json: { text: 'MONITOR DOWN, guards are NOT running: ' + why } }];"
+      }
+    },
+    {
+      "name": "Join",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// One Telegram message per run: a send delivers every line or none, so Ack never commits a run\n// that was only partly delivered. Alerts keeps the joined text under Telegram's limit.\nconst texts = $input.all().map(i => i.json.text);\nreturn texts.length ? [{ json: { text: texts.join('\\n\\n') } }] : [];"
       }
     },
     {
@@ -107,7 +120,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        880,
+        1100,
         0
       ],
       "parameters": {
@@ -129,12 +142,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1100,
+        1320,
         0
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Runs only when Telegram sent every message; the next /tick carries the new cursor, which\n// tells the monitor to drop what was delivered.\nconst s = $getWorkflowStaticData('global');\nif (s.pending !== undefined) {\n  s.cursor = Math.max(s.cursor || 0, s.pending);\n  delete s.pending;\n}\nreturn [];"
+        "jsCode": "// Runs only when Telegram sent the run's message: commit the cursor and the dedup state Alerts\n// or Down staged. The next /tick carries the new cursor, which tells the monitor to drop what\n// was delivered.\nconst s = $getWorkflowStaticData('global');\nconst p = s.pending;\nif (p !== undefined) {\n  delete s.pending;\n  Object.assign(s, p, { cursor: Math.max(s.cursor || 0, p.cursor || 0) });\n}\nreturn [];"
       }
     },
     {
@@ -189,7 +202,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Reads /state, so the summary never drains the outbox. Python computed every number here.\nconst t = $input.first().json.snapshot || {};\nconst f = x => (x === null || x === undefined ? 'n/a' : x);\nconst lines = ['End of day ' + f(t.time), 'P&L ' + f(t.pnl)];\nif (t.book === 'off') lines.push('Book numbers and guards were OFF: positions did not load.');\nfor (const b of t.books || []) {\n  lines.push(`${b.underlying}: P&L ${b.pnl}, delta ${f(b.delta)}, gamma ${f(b.gamma)}, ` +\n    `vega ${f(b.vega)}/vol pt, theta ${f(b.theta)}/day` +\n    (b.blind_legs && b.blind_legs.length ? `, BLIND: ${b.blind_legs.join(', ')}` : ''));\n}\nfor (const [u, v] of Object.entries(t.vol || {})) {\n  lines.push(`${u} vol: ATM IV ${f(v.atm_iv)}, RV20 ${f(v.rv20)}, VRP ${f(v.vrp)}`);\n}\nconst m = t.market || {};\nif (m.straddle) {\n  const ls = m.locked_straddle;\n  lines.push(`Straddle ${m.straddle.strike}: ${m.straddle.premium} pts` +\n    (ls ? `; locked ${ls.strike} decay ${f(ls.decay)} pts (${ls.basis})` : ''));\n  lines.push(`PCR OI ${f(m.pcr && m.pcr.oi)}, volume ${f(m.pcr && m.pcr.volume)}, ` +\n    `max pain ${f(m.max_pain)}, expiry ${f(m.expiry)}`);\n}\nif (m.basis) lines.push(`Basis ${m.basis.points} pts, ${f(m.basis.annualised_pct)}% a year (a proxy)`);\nif (m.buildup) lines.push(`Futures build-up: ${m.buildup.label}, ${m.buildup.scope} (a proxy)`);\nfor (const [tf, k] of Object.entries(t.trend || {})) {\n  lines.push(k.status === 'ok'\n    ? `Kalman ${tf}: fast ${k.fast}, slow ${k.slow}, trend ${k.trend_up ? 'up' : 'down'} (not backtested)`\n    : `Kalman ${tf}: warming up`);\n}\nconst act = t.alerts_active || [];\nlines.push(act.length ? 'Open guards: ' + act.join('; ') : 'No open guards.');\nif ((t.errors || []).length) lines.push('Errors: ' + t.errors.join('; '));\nlines.push('Guards are NOT backtested.');\nreturn [{ json: { text: lines.join('\\n') } }];"
+        "jsCode": "// Reads /state, so the summary never drains the outbox. Python computed every number here.\n// /state answers 200 even when the compute loop is dead, so check its health before the numbers.\nconst body = $input.first().json;\nconst t = body.snapshot || {};\nconst loop = body.loop;\nconst f = x => (x === null || x === undefined ? 'n/a' : x);\nconst lines = loop && loop.ok\n  ? ['End of day ' + f(t.time), 'P&L ' + f(t.pnl)]\n  : ['STALE, MONITOR DOWN: ' + ((loop && loop.error) || 'no loop health in /state') +\n     `. The numbers below are from the last pass at ${f(t.time)}, not current.`,\n     'P&L ' + f(t.pnl)];\nif (t.book === 'off') lines.push('Book numbers and guards were OFF: positions did not load.');\nfor (const b of t.books || []) {\n  lines.push(`${b.underlying}: P&L ${b.pnl}, delta ${f(b.delta)}, gamma ${f(b.gamma)}, ` +\n    `vega ${f(b.vega)}/vol pt, theta ${f(b.theta)}/day` +\n    (b.blind_legs && b.blind_legs.length ? `, BLIND: ${b.blind_legs.join(', ')}` : ''));\n}\nfor (const [u, v] of Object.entries(t.vol || {})) {\n  lines.push(`${u} vol: ATM IV ${f(v.atm_iv)}, RV20 ${f(v.rv20)}, VRP ${f(v.vrp)}`);\n}\nconst m = t.market || {};\nif (m.straddle) {\n  const ls = m.locked_straddle;\n  lines.push(`Straddle ${m.straddle.strike}: ${m.straddle.premium} pts` +\n    (ls ? `; locked ${ls.strike} decay ${f(ls.decay)} pts (${ls.basis})` : ''));\n  lines.push(`PCR OI ${f(m.pcr && m.pcr.oi)}, volume ${f(m.pcr && m.pcr.volume)}, ` +\n    `max pain ${f(m.max_pain)}, expiry ${f(m.expiry)}`);\n}\nif (m.basis) lines.push(`Basis ${m.basis.points} pts, ${f(m.basis.annualised_pct)}% a year (a proxy)`);\nif (m.buildup) lines.push(`Futures build-up: ${m.buildup.label}, ${m.buildup.scope} (a proxy)`);\nfor (const [tf, k] of Object.entries(t.trend || {})) {\n  lines.push(k.status === 'ok'\n    ? `Kalman ${tf}: fast ${k.fast}, slow ${k.slow}, trend ${k.trend_up ? 'up' : 'down'} (not backtested)`\n    : `Kalman ${tf}: warming up`);\n}\nconst act = t.alerts_active || [];\nlines.push(act.length ? 'Open guards: ' + act.join('; ') : 'No open guards.');\nif ((t.errors || []).length) lines.push('Errors: ' + t.errors.join('; '));\nlines.push('Guards are NOT backtested.');\nreturn [{ json: { text: lines.join('\\n') } }];"
       }
     },
     {
@@ -271,7 +284,7 @@
       "main": [
         [
           {
-            "node": "Telegram",
+            "node": "Join",
             "type": "main",
             "index": 0
           }
@@ -282,7 +295,7 @@
       "main": [
         [
           {
-            "node": "Telegram",
+            "node": "Join",
             "type": "main",
             "index": 0
           }
@@ -327,6 +340,17 @@
         [
           {
             "node": "Telegram (EOD)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Join": {
+      "main": [
+        [
+          {
+            "node": "Telegram",
             "type": "main",
             "index": 0
           }
