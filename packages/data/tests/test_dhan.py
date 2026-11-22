@@ -2,9 +2,12 @@
 
 import json
 import os
+import threading
 import time
+import urllib.error
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +18,7 @@ from axiom_data.vendors.dhan import (
     TokenProvider,
     parse_chain,
     parse_positions,
+    urllib_transport,
 )
 
 DOC_POSITION_EQ = {
@@ -388,3 +392,57 @@ def test_no_message_or_repr_contains_the_token(tmp_path: Path) -> None:
         c.positions()
     shown = [str(ei.value), repr(ei.value), repr(prov), repr(c), str(prov)]
     assert not any("tok-old-AAA" in s for s in shown)
+
+
+def test_client_repr_hides_the_client_id() -> None:
+    assert "cid-9Z9Z" not in repr(DhanClient("cid-9Z9Z", "tok-x", Scripted([])))
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        if self.path == "/ok":
+            body = b'{"data": [1, 2]}'
+            self.send_response(200)
+        else:
+            body = b"unauthorised"
+            self.send_response(401)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+@pytest.fixture
+def local_server() -> Any:
+    srv = HTTPServer(("127.0.0.1", 0), _Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+    srv.server_close()
+    t.join()
+
+
+HDRS = {"access-token": "tok-sock-1", "client-id": "cid-1"}
+
+
+def test_real_transport_returns_parsed_json_over_a_socket(local_server: str) -> None:
+    assert urllib_transport("GET", local_server + "/ok", HDRS, None) == {"data": [1, 2]}
+
+
+def test_real_transport_401_raises_dhan_error_without_the_token(local_server: str) -> None:
+    with pytest.raises(DhanError) as ei:
+        urllib_transport("GET", local_server + "/nope", HDRS, None)
+    assert ei.value.status == 401
+    assert "tok-sock-1" not in str(ei.value)
+
+
+def test_real_transport_refused_connection_raises_url_error_without_the_token() -> None:
+    srv = HTTPServer(("127.0.0.1", 0), _Handler)
+    port = srv.server_address[1]
+    srv.server_close()  # port is now closed
+    with pytest.raises(urllib.error.URLError) as ei:
+        urllib_transport("GET", f"http://127.0.0.1:{port}/ok", HDRS, None)
+    assert "tok-sock-1" not in str(ei.value)

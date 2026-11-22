@@ -1,8 +1,12 @@
 """The fixture is hand-built in the live file's layout, not a real NSE file."""
 
+import threading
+import urllib.error
 from dataclasses import fields, replace
 from datetime import date
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 from axiom_data.vendors.nse_participant import (
@@ -13,6 +17,7 @@ from axiom_data.vendors.nse_participant import (
     fetch_day,
     parse_csv,
     url_for,
+    urllib_transport,
 )
 
 FIXTURE = Path(__file__).parent / "fixtures" / "fao_participant_oi_sample.csv"
@@ -108,3 +113,42 @@ def test_net_change_per_participant() -> None:
     assert changes["FII"].net_index_calls == 50
     assert changes["FII"].net_index_puts == -20
     assert changes["Client"].net_index_futures == 0
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        body = b"a,b\n1,2\n"
+        self.send_response(200 if self.path == "/ok" else 404)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+@pytest.fixture
+def local_server() -> Any:
+    srv = HTTPServer(("127.0.0.1", 0), _Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+    srv.server_close()
+    t.join()
+
+
+def test_real_transport_200_returns_status_and_body(local_server: str) -> None:
+    assert urllib_transport(local_server + "/ok", {"User-Agent": "t"}) == (200, b"a,b\n1,2\n")
+
+
+def test_real_transport_404_is_returned_not_raised(local_server: str) -> None:
+    assert urllib_transport(local_server + "/missing", {"User-Agent": "t"}) == (404, b"")
+
+
+def test_real_transport_refused_connection_raises_url_error() -> None:
+    srv = HTTPServer(("127.0.0.1", 0), _Handler)
+    port = srv.server_address[1]
+    srv.server_close()
+    with pytest.raises(urllib.error.URLError):
+        urllib_transport(f"http://127.0.0.1:{port}/ok", {"User-Agent": "t"})

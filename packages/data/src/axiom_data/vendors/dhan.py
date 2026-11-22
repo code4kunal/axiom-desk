@@ -211,7 +211,7 @@ class DhanClient:
         self._last_chain_call: dict[str, float] = {}
 
     def __repr__(self) -> str:
-        return f"DhanClient(client_id={self._client_id!r})"
+        return "DhanClient()"  # the client id is a credential too
 
     def _send(self, method: str, path: str, raw: bytes | None, token: str) -> Any:
         headers = {
