@@ -856,3 +856,84 @@ def test_sleeping_over_the_close_still_adds_that_day_s_daily_bar(tmp_path: Path)
     assert rt.state()["snapshot"]["off"] is None
     days = [b["t"][:10] for b in rt.state()["bars_daily"]]
     assert days[-1] == TODAY.isoformat() and days.count(TODAY.isoformat()) == 1
+
+
+def test_late_after_22_fetches_first_and_reports_a_file_that_is_out(tmp_path: Path) -> None:
+    def fetch(day: date) -> FetchResult:
+        return FetchResult(FetchStatus.OK, participant_rows(150_000 if day == TODAY else 100_000))
+
+    rt = Runtime(
+        Fake(), cfg(tmp_path), contracts=CONTRACTS, participant=fetch, wall=lambda: at(22, 30)
+    )
+    rt.start(at(22, 30))
+    rt.step(at(22, 30))
+    items = rt.drain(0)["items"]
+    assert len([i for i in items if i["kind"] == "participant"]) == 1
+    assert statuses(items, "participant_late") == []
+
+
+def test_tick_never_serves_an_item_the_state_file_does_not_hold_yet(tmp_path: Path) -> None:
+    seen: list[tuple[list[int], list[int]]] = []
+
+    def fetch(day: date) -> FetchResult:  # runs mid-pass, after the wake message is queued
+        served = [i["seq"] for i in rt.drain(None)["items"]]
+        saved = [i["seq"] for i in json.loads((tmp_path / "state.json").read_text())["outbox"]]
+        seen.append((served, saved))
+        return FetchResult(FetchStatus.LATE, None)
+
+    wall = [at(19, 0)]
+    rt = Runtime(
+        Fake(), cfg(tmp_path), contracts=CONTRACTS, participant=fetch, wall=lambda: wall[0]
+    )
+    rt.start(at(19, 0))
+    rt.step(at(19, 0))
+    wall[0] = at(19, 20)
+    rt.step(at(19, 20))  # a wake: its message is pushed before the participant fetch
+    assert len(statuses(rt.drain(0)["items"], "wake")) == 1
+    for served, saved in seen:
+        assert set(served) <= set(saved)
+
+
+def test_refill_after_a_gap_replaces_the_cut_short_feed_bar(tmp_path: Path) -> None:
+    fake = Fake()
+    wall = [at(10, 0)]
+    rt = make(tmp_path, fake, at(10, 0), wall)
+    send(rt, at(10, 4), 30_000.0)  # one tick, then the laptop sleeps inside the bar
+    rt.step(at(10, 4))
+    wall[0] = at(10, 20)
+    fake.until = at(10, 20)
+    rt.step(at(10, 20))
+    bar = next(b for b in rt.state()["bars_5m"] if b["t"] == at(10, 0).isoformat())
+    _, start, end = fake.intraday_calls[-1]
+    history = next(b for b in spot_bars(start, end, at(10, 20)) if b.ts == at(10, 0))
+    assert bar["o"] == history.open and bar["h"] == history.high
+
+
+def test_wake_and_token_renewal_give_the_feed_time_before_a_stale_message(
+    tmp_path: Path,
+) -> None:
+    from axiom_data.vendors.dhan_feed import FeedState, Status
+
+    wall = [at(10, 0)]
+    rt = make(tmp_path, Fake(), at(10, 0), wall)
+    feed_prices(rt)
+    rt.step(at(10, 0))
+    wall[0] = at(10, 20)
+    rt.step(at(10, 20))  # a wake, 20 minutes after the last packet
+    rt.step(at(10, 20, 5))
+    assert statuses(rt.drain(0)["items"], "feed_stale") == []
+    rt.step(at(10, 20, 31))  # the grace ends: a still-silent feed is stale
+    got = rt.drain(0)
+    assert len(statuses(got["items"], "feed_stale")) == 1
+
+    wall[0] = at(10, 21)
+    rt.on_event(Ticker(0, 13, 24150.0, 0))
+    rt.on_event(Status(FeedState.WAIT_TOKEN, 807))
+    for s in range(0, 181, 30):  # token expired for 3 minutes, passes closer than a wake
+        wall[0] = at(10, 21) + timedelta(seconds=s)
+        rt.step(wall[0])
+    assert rt.state()["snapshot"]["off"] == "token_expired"
+    rt.on_event(Status(FeedState.CONNECTING))  # a new token: the feed reconnects
+    wall[0] = at(10, 24, 5)
+    rt.step(wall[0])  # the last packet is 185 s old, the renewal 5 s
+    assert statuses(rt.drain(got["last_seq"])["items"], "feed_stale") == []

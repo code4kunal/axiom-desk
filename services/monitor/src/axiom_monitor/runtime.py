@@ -170,13 +170,15 @@ class Runtime:
         self._pt_view: dict[str, Any] | None = None
         self._start_errors: list[str] = []
         self._told_errors: set[tuple[date, str]] = set()
+        self._saved_seq = self.seq  # /tick serves only items already in the state file
+        self._grace_from: datetime | None = None
 
     def _load(self) -> None:
         path = self.config.state_file
         if not path.exists():
             return
         raw: dict[str, Any] = json.loads(path.read_text())  # a corrupt file stops the start
-        self.seq = int(raw["seq"])
+        self.seq = self._saved_seq = int(raw["seq"])
         self.outbox = list(raw["outbox"])
         self.monitor.alerts = AlertBook(
             self.config.limits.escalation,
@@ -214,12 +216,12 @@ class Runtime:
             else self._pt_late_told.isoformat(),
         }
         text = json.dumps(data, sort_keys=True)
-        if text == self._last_saved:
-            return
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(text)
-        os.replace(tmp, path)
-        self._last_saved = text
+        if text != self._last_saved:
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(text)
+            os.replace(tmp, path)
+            self._last_saved = text
+        self._saved_seq = self.seq
 
     def _push(self, now: datetime, kind: str, text: str, **extra: Any) -> None:
         self.seq += 1
@@ -245,7 +247,7 @@ class Runtime:
             self._evaluated_until = self.bars5[-1].ts + BAR
 
     def _fill(self, now: datetime) -> None:
-        """Merge 5-minute history for the last sessions; bars built from the feed win."""
+        """Merge 5-minute history for the last sessions; closed history bars beat feed bars."""
         u = self.u
         try:
             got = self.source.intraday_5m(
@@ -255,8 +257,9 @@ class Runtime:
             self._start_errors.append(f"5-minute history: {e}")
             return
         with self._lock:
-            merged = {b.ts: b for b in (_bar(x) for x in got) if b.ts + BAR <= now}
-            merged |= {b.ts: b for b in self.bars5}
+            # a feed bar cut short by sleep or an outage is incomplete; Dhan's closed bar is not
+            merged = {b.ts: b for b in self.bars5}
+            merged |= {b.ts: b for b in (_bar(x) for x in got) if b.ts + BAR <= now}
             bars = sorted(merged.values(), key=lambda b: b.ts)
             keep = sorted({_day(b) for b in bars})[-INTRADAY_SESSIONS:]
             self.bars5 = [b for b in bars if _day(b) in keep]
@@ -315,6 +318,10 @@ class Runtime:
         """Feed-thread callback: record prices and status, build 5-minute spot bars."""
         with self._lock:
             if isinstance(ev, Status):
+                renewed = ev.state is not FeedState.WAIT_TOKEN
+                if self.feed_state is FeedState.WAIT_TOKEN and renewed:
+                    # a renewed token: give the feed time to reconnect
+                    self._grace_from = self.wall()
                 self.feed_state, self.feed_code = ev.state, ev.code
                 return
             t = self.wall()
@@ -360,7 +367,7 @@ class Runtime:
             return self.off  # restored from the state file: only a packet proves the feed is back
         if in_session:
             base = self.last_packet or self.started or now
-            base = max(base, datetime.combine(now.date(), OPEN, IST))
+            base = max(base, datetime.combine(now.date(), OPEN, IST), self._grace_from or base)
             if (now - base).total_seconds() >= self.config.feed_stale_s:
                 return "feed_stale"
         return None
@@ -376,6 +383,7 @@ class Runtime:
             prev = self.last_pass_wall
             wake = prev is not None and (now - prev).total_seconds() >= self.config.sleep_gap_s
             if wake and prev is not None:
+                self._grace_from = now  # the feed reconnects after a wake: no stale message yet
                 self._push(
                     now,
                     "status",
@@ -648,22 +656,23 @@ class Runtime:
             d = previous_trading_day(d)
         errors: list[str] = []
         for day in days:
-            if day == today and clock > EOD_TO:
-                if self._pt_late_told != today:
-                    self._pt_late_told = today
-                    with self._lock:
-                        self._push(
-                            now,
-                            "status",
-                            f"NSE participant OI file for {day.isoformat()} was not published "
-                            "by 22:00 IST; positioning stays at the previous day.",
-                            status="participant_late",
-                        )
-                break
+            late = day == today and clock > EOD_TO
+            if late and self._pt_late_told == today:
+                break  # told once already: stop asking NSE for tonight
             try:
                 cur = self._pt_fetch(day)
                 if cur is None:
                     self._pt_view = {"as_of": day.isoformat(), "status": "late"}
+                    if late:
+                        self._pt_late_told = today
+                        with self._lock:
+                            self._push(
+                                now,
+                                "status",
+                                f"NSE participant OI file for {day.isoformat()} was not "
+                                "published by 22:00 IST; positioning stays at the previous day.",
+                                status="participant_late",
+                            )
                     break
                 prev = self._pt_fetch(previous_trading_day(day))
             except (RuntimeError, OSError, ValueError) as e:
@@ -736,12 +745,13 @@ class Runtime:
                 if len(keep) != len(self.outbox):
                     self.outbox = keep
                     self._save()
-            items = list(self.outbox)
+            # an item pushed after the last save would get its seq again after a crash
+            items = [i for i in self.outbox if i["seq"] <= self._saved_seq]
             snap = self.snapshot
             return {
                 "time": self.wall().isoformat(timespec="seconds"),
                 "items": items,
-                "last_seq": items[-1]["seq"] if items else self.seq,
+                "last_seq": items[-1]["seq"] if items else self._saved_seq,
                 "loop": self.health(),
                 "off": self.off,
                 "errors": snap.get("errors", []),
