@@ -418,3 +418,12 @@ def test_quote_quality_marks_wide_and_untraded_strikes() -> None:
     assert got[95.0] == (False, pytest.approx(6.1), pytest.approx(1.05))
     assert got[100.0][0] and got[105.0][0]
     assert got[110.0] == (False, None, None)
+
+
+def test_n8n_an_error_whose_age_grows_is_sent_once(tmp_path: Path) -> None:
+    def stale(age: float) -> dict[str, Any]:
+        text = f"futures: near-month price is {age} s old; basis and build-up are off"
+        return tick_payload(errors=(text,)) | {"items": [], "last_seq": 0}
+
+    got = run_flow(tmp_path, [{"node": "Alerts", "payload": stale(a)} for a in (31, 91, 151.5)])
+    assert "\n\n".join(got["delivered"]).count("MONITOR ERROR") == 1

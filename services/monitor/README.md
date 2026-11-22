@@ -137,6 +137,6 @@ repeated.
 | A leg can't be matched | `NOT GUARDED, legs the monitor could not match: ...` once per change |
 | 15:35 IST, Mon–Fri | Summary read from `/state` (it never drains the outbox); headed `STALE, MONITOR DOWN` with the last-pass time when the loop is not running |
 
-n8n calls `/tick` every minute 09:15–15:30 IST and every 10 minutes 19:00–22:30 IST, Mon–Fri.
+n8n calls `/tick` every minute 09:15–15:35 IST (the 15:30 pass closes the day's bars) and every 10 minutes 19:00–22:30 IST, Mon–Fri.
 The monitor knows NSE holidays: on a holiday it builds no bars, sends no insights and does not
 look for a participant file.

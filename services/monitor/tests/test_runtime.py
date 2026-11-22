@@ -937,3 +937,128 @@ def test_wake_and_token_renewal_give_the_feed_time_before_a_stale_message(
     wall[0] = at(10, 24, 5)
     rt.step(wall[0])  # the last packet is 185 s old, the renewal 5 s
     assert statuses(rt.drain(got["last_seq"])["items"], "feed_stale") == []
+
+
+def test_a_failed_chain_fetch_never_prices_the_straddle_off_the_last_chain(
+    tmp_path: Path,
+) -> None:
+    class Flaky(Fake):
+        down = False
+
+        def option_chain(self, scrip: int, seg: str, expiry: date) -> Chain:
+            if self.down:
+                raise DhanError(429, "/optionchain", "too many requests")
+            return super().option_chain(scrip, seg, expiry)
+
+    fake = Flaky()
+    rt = make(tmp_path, fake, at(11, 0))
+    rt.step(at(11, 0))
+    assert rt.state()["snapshot"]["market"]["locked_straddle"] is not None
+    fake.down = True
+    rt.step(at(11, 0, 5))
+    assert rt.state()["snapshot"]["market"].get("locked_straddle") is None
+
+
+def test_a_stale_feed_held_past_the_close_still_closes_the_day_from_history(
+    tmp_path: Path,
+) -> None:
+    fake = Fake()
+    wall = [at(13, 0)]
+    rt = make(tmp_path, fake, at(13, 0), wall, sleep_gap_s=1e9)  # no wake: only the close
+    feed_prices(rt)
+    rt.step(at(13, 0))
+    wall[0] = at(13, 1)
+    rt.step(at(13, 1))
+    assert rt.state()["snapshot"]["off"] == "feed_stale"
+    wall[0] = fake.until = at(15, 31)
+    rt.step(at(15, 31))
+    _, start, end = fake.intraday_calls[-1]
+    last = next(b for b in spot_bars(start, end, at(15, 31)) if b.ts == at(15, 25))
+    daily = rt.state()["bars_daily"][-1]
+    assert daily["t"].startswith(TODAY.isoformat()) and daily["c"] == last.close
+
+
+def test_one_failed_reference_fetch_is_retried_on_the_next_bar(tmp_path: Path) -> None:
+    class Once(Fake):
+        failed = False
+
+        def intraday_5m(
+            self, security_id: int, seg: str, instrument: str, start: date, end: date
+        ) -> list[Bar]:
+            if security_id in self.option_open and not self.failed:
+                self.failed = True
+                raise OSError("timed out")
+            return super().intraday_5m(security_id, seg, instrument, start, end)
+
+    rt = make(tmp_path, Once(), at(11, 0))
+    rt.step(at(11, 0))
+    assert rt.state()["snapshot"]["straddle_ref"] is None
+    rt.step(at(11, 2))  # inside the retry spacing: no new call
+    assert rt.state()["snapshot"]["straddle_ref"] is None
+    rt.step(at(11, 5))
+    assert rt.state()["snapshot"]["straddle_ref"]["premium"] == 310.0
+
+
+def test_a_one_pass_error_never_shows_in_the_snapshot_errors(tmp_path: Path) -> None:
+    class NoDaily(Fake):
+        def daily_bars(
+            self, security_id: int, seg: str, instrument: str, start: date, end: date
+        ) -> list[Bar]:
+            raise DhanError(500, "/charts/historical", "upstream down")
+
+    rt = make(tmp_path, NoDaily(), at(10, 0))
+    rt.step(at(10, 0))
+    assert not any("daily history" in e for e in rt.state()["snapshot"]["errors"])
+    assert len(statuses(rt.drain(0)["items"], "error")) == 1
+
+
+def test_restart_after_the_participant_report_keeps_the_positioning_view(
+    tmp_path: Path,
+) -> None:
+    def fetch(day: date) -> FetchResult:
+        return FetchResult(FetchStatus.OK, participant_rows(150_000 if day == TODAY else 100_000))
+
+    rt = Runtime(
+        Fake(), cfg(tmp_path), contracts=CONTRACTS, participant=fetch, wall=lambda: at(19, 0)
+    )
+    rt.start(at(19, 0))
+    rt.step(at(19, 0))
+    view = rt.state()["snapshot"]["participant"]
+    assert view is not None and view["as_of"] == TODAY.isoformat()
+    rt2 = Runtime(
+        Fake(), cfg(tmp_path), contracts=CONTRACTS, participant=fetch, wall=lambda: at(20, 30)
+    )
+    rt2.start(at(20, 30))
+    rt2.step(at(20, 30))
+    assert rt2.state()["snapshot"]["participant"] == view
+
+
+def test_a_monitor_running_at_0920_waits_for_a_clean_mid(tmp_path: Path) -> None:
+    class Wide(Fake):
+        wide = True
+
+        def option_chain(self, scrip: int, seg: str, expiry: date) -> Chain:
+            ch = super().option_chain(scrip, seg, expiry)
+            if not self.wide:
+                return ch
+            return replace(
+                ch,
+                strikes={
+                    k: {n: replace(s, bid=s.bid * 0.6, ask=s.ask * 1.4) for n, s in v.items()}
+                    for k, v in ch.strikes.items()
+                },
+            )
+
+    fake = Wide()
+    wall = [at(9, 10)]
+    rt = make(tmp_path, fake, at(9, 10), wall)
+    for m in range(20, 27):  # spreads too wide from 09:20 to past 09:25
+        wall[0] = at(9, m)
+        feed_prices(rt)
+        rt.step(at(9, m))
+    assert rt.state()["snapshot"]["straddle_ref"] is None
+    fake.wide = False
+    wall[0] = at(9, 27)
+    feed_prices(rt)
+    rt.step(at(9, 27))
+    assert rt.state()["snapshot"]["straddle_ref"]["basis"] == "mid"

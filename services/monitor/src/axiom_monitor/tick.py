@@ -113,6 +113,7 @@ class Monitor:
                 book, leg_ids, b, oi, vol, mkt = self._underlying(u, held, now, today)
             except (DhanError, OSError, ValueError, KeyError) as e:
                 errors.append(f"{u.name}: {e}")
+                self.nearest.pop(u.name, None)  # never price the straddle off the last good chain
                 continue
             scopes.add(u.name)
             matched |= leg_ids

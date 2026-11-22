@@ -144,6 +144,7 @@ class Runtime:
         self.participant_done: date | None = None
         self.off: str | None = None
         self._pt_late_told: date | None = None
+        self._pt_view: dict[str, Any] | None = None
         self._load()
         self._alerts_saved = self._alerts_rows()  # copied in the loop thread, which owns the book
         self.snapshot: dict[str, Any] = {}
@@ -164,10 +165,9 @@ class Runtime:
         self._near_next: tuple[date, tuple[Contract, Contract] | LookupError] | None = None
         self._last_saved: str | None = None
         self._evaluated_until: datetime | None = None
-        self._ref_failed: date | None = None
+        self._ref_retry: datetime | None = None
         self._pt_next: datetime | None = None
         self._pt_rows: dict[date, dict[str, ParticipantRow]] = {}
-        self._pt_view: dict[str, Any] | None = None
         self._start_errors: list[str] = []
         self._told_errors: set[tuple[date, str]] = set()
         self._saved_seq = self.seq  # /tick serves only items already in the state file
@@ -178,7 +178,7 @@ class Runtime:
         if not path.exists():
             return
         raw: dict[str, Any] = json.loads(path.read_text())  # a corrupt file stops the start
-        self.seq = self._saved_seq = int(raw["seq"])
+        self.seq = int(raw["seq"])
         self.outbox = list(raw["outbox"])
         self.monitor.alerts = AlertBook(
             self.config.limits.escalation,
@@ -193,6 +193,7 @@ class Runtime:
         self.off = raw.get("off")
         late = raw.get("participant_late_told")
         self._pt_late_told = date.fromisoformat(late) if late else None
+        self._pt_view = raw.get("participant_view")
 
     def _alerts_rows(self) -> list[list[Any]]:
         active: dict[tuple[str, str], float] = asdict(self.monitor.alerts)["_active"]
@@ -211,6 +212,7 @@ class Runtime:
             if self.participant_done is None
             else self.participant_done.isoformat(),
             "off": self.off,
+            "participant_view": self._pt_view,
             "participant_late_told": None
             if self._pt_late_told is None
             else self._pt_late_told.isoformat(),
@@ -399,9 +401,10 @@ class Runtime:
                         code=self.feed_code, stale=self.config.feed_stale_s
                     )
                     self._push(now, "status", text, status=reason)
-                elif in_session or self.off != "feed_stale":  # the session close is not a recovery
-                    self._push(now, "status", BACK_TEXT, status="feed_back")
-                    refill = True
+                else:
+                    refill = True  # bars missed while off, even when the close ends a stale feed
+                    if in_session or self.off != "feed_stale":  # the close is not a recovery
+                        self._push(now, "status", BACK_TEXT, status="feed_back")
                 self.off = reason
             if self.forming is not None and now >= self.forming.ts + BAR:
                 self._close_forming()
@@ -417,7 +420,7 @@ class Runtime:
                     self._told_errors.add((today, e))
                     self._push(now, "status", f"Monitor error: {e}", status="error")
             market = snap["market"].get(self.u.name, {})
-            errors = once + self._feed_numbers(now, market)
+            errors = self._feed_numbers(now, market)  # one-pass errors go to the outbox only
             self._locked(now, market)
             trend = self._trend()
             for a in snap["alerts_new"]:
@@ -444,12 +447,15 @@ class Runtime:
         today = now.date()
         start = datetime.combine(today, REF_AT, IST)
         nearest = self.monitor.nearest.get(self.u.name)
-        if not trading or now < start or nearest is None or self._ref_failed == today:
+        if not trading or now < start or nearest is None:
+            return []
+        if self._ref_retry is not None and now < self._ref_retry:
             return []
         if self.ref is not None and self.ref["day"] == today.isoformat():
             return []
         expiry, chain = nearest
-        if now < start + REF_LIVE_FOR:
+        # running at 09:20: wait for a clean mid; history is only for a start after the window
+        if now < start + REF_LIVE_FOR or (self.started is not None and self.started <= start):
             st = straddle(chain, expiry, now)
             q = {x.strike: x for x in quotes_from(chain, self.config.low_quality_spread)}
             if not st.from_ltp and not q[st.strike].low_quality:
@@ -467,7 +473,7 @@ class Runtime:
                 bars = self.source.intraday_5m(side.security_id, "NSE_FNO", "OPTIDX", today, today)
                 premium += next(b.open for b in bars if b.ts == start)
         except (DhanError, OSError, ValueError, KeyError, StopIteration) as e:
-            self._ref_failed = today
+            self._ref_retry = now + BAR  # one try per bar; the error text is told once a day
             return [f"straddle reference: {str(e) or type(e).__name__}"]
         self.ref = self._ref(today, expiry, strike, premium, "trade-based reference")
         return []
