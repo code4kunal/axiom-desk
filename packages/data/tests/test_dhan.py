@@ -1,12 +1,21 @@
 """Payloads copy the response examples in dhanhq.co/docs/v2 (read 2026-11-20); no live calls."""
 
 import json
+import os
 import time
-from datetime import date
+from collections.abc import Callable
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
-from axiom_data.vendors.dhan import DhanClient, DhanError, parse_chain, parse_positions
+from axiom_data.vendors.dhan import (
+    DhanClient,
+    DhanError,
+    TokenProvider,
+    parse_chain,
+    parse_positions,
+)
 
 DOC_POSITION_EQ = {
     "dhanClientId": "1000000009",
@@ -203,3 +212,179 @@ def test_missing_credentials_refused() -> None:
 def test_error_never_carries_the_token() -> None:
     e = DhanError(401, "/positions", "Invalid token")
     assert "secret" not in str(e) and e.status == 401
+
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def epoch(y: int, m: int, d: int, hh: int, mm: int) -> int:
+    return int(datetime(y, m, d, hh, mm, tzinfo=IST).timestamp())
+
+
+def test_intraday_bars_carry_ist_timestamps() -> None:
+    rec = Recorder(
+        [
+            {
+                "open": [100.0, 101.0],
+                "high": [102.0, 103.0],
+                "low": [99.0, 100.5],
+                "close": [101.0, 102.5],
+                "volume": [10, 20],
+                "timestamp": [epoch(2026, 11, 20, 9, 15), epoch(2026, 11, 20, 9, 20)],
+            }
+        ]
+    )
+    bars = DhanClient("1", "secret-token", rec).intraday_5m(
+        13, "IDX_I", "INDEX", date(2026, 11, 20), date(2026, 11, 20)
+    )
+    assert [b.ts for b in bars] == [
+        datetime(2026, 11, 20, 9, 15, tzinfo=IST),
+        datetime(2026, 11, 20, 9, 20, tzinfo=IST),
+    ]
+    assert all(b.ts.utcoffset() == timedelta(hours=5, minutes=30) for b in bars)
+    assert (bars[1].open, bars[1].high, bars[1].low, bars[1].close, bars[1].volume) == (
+        101.0,
+        103.0,
+        100.5,
+        102.5,
+        20.0,
+    )
+    method, url, _, body = rec.calls[0]
+    assert (method, url) == ("POST", "https://api.dhan.co/v2/charts/intraday")
+    assert body["interval"] == "5" and body["securityId"] == "13"
+
+
+def test_200_day_intraday_request_is_three_calls_of_at_most_90_days() -> None:
+    rec = Recorder([{}, {}, {}])
+    start, end = date(2026, 1, 1), date(2026, 7, 19)  # 200 days inclusive
+    assert DhanClient("1", "t", rec).intraday_5m(13, "IDX_I", "INDEX", start, end) == []
+    assert len(rec.calls) == 3
+    spans = [
+        (date.fromisoformat(c[3]["fromDate"][:10]), date.fromisoformat(c[3]["toDate"][:10]))
+        for c in rec.calls
+    ]
+    assert all((b - a).days + 1 <= 90 for a, b in spans)
+    assert spans[0][0] == start and spans[-1][1] == end
+    assert all(spans[i + 1][0] == spans[i][1] + timedelta(days=1) for i in range(2))
+
+
+def test_daily_bars_are_dated_ohlc() -> None:
+    rec = Recorder(
+        [
+            {
+                "open": [1.0],
+                "high": [3.0],
+                "low": [0.5],
+                "close": [2.0],
+                "volume": [5],
+                "timestamp": [epoch(2026, 11, 20, 0, 0)],
+            }
+        ]
+    )
+    (bar,) = DhanClient("1", "t", rec).daily_bars(
+        13, "IDX_I", "INDEX", date(2026, 11, 1), date(2026, 11, 21)
+    )
+    assert (bar.ts.date(), bar.open, bar.high, bar.low, bar.close) == (
+        date(2026, 11, 20),
+        1.0,
+        3.0,
+        0.5,
+        2.0,
+    )
+
+
+class Scripted:
+    """Transport that replays replies; an Exception reply is raised."""
+
+    def __init__(self, replies: list[Any], on_first_call: Callable[[], None] | None = None) -> None:
+        self.calls: list[str] = []
+        self.replies = replies
+        self.on_first_call = on_first_call
+
+    def __call__(self, method: str, url: str, headers: dict[str, str], body: bytes | None) -> Any:
+        if self.on_first_call and not self.calls:
+            self.on_first_call()
+        self.calls.append(headers["access-token"])
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+def token_file(tmp_path: Path, text: str, mtime_ns: int) -> Path:
+    p = tmp_path / "dhan.token"
+    p.write_text(text)
+    os.utime(p, ns=(mtime_ns, mtime_ns))
+    return p
+
+
+def rotate(tmp_path: Path) -> None:
+    token_file(tmp_path, "tok-new-BBB", 2_000_000_000)
+
+
+def test_401_with_unchanged_token_file_raises_after_one_call(tmp_path: Path) -> None:
+    p = token_file(tmp_path, "tok-old-AAA\n", 1_000_000_000)
+    tr = Scripted([DhanError(401, "/positions", "expired")])
+    c = DhanClient("1", TokenProvider.from_env({"DHAN_TOKEN_FILE": str(p)}), tr)
+    with pytest.raises(DhanError) as ei:
+        c.positions()
+    assert tr.calls == ["tok-old-AAA"]
+    assert ei.value.status == 401
+
+
+def test_401_after_token_file_changed_retries_once_with_new_token(tmp_path: Path) -> None:
+    p = token_file(tmp_path, "tok-old-AAA", 1_000_000_000)
+    # the operator rotates the token while the request is in flight
+    tr = Scripted(
+        [DhanError(401, "/positions", "expired"), [FNO_PUT]],
+        lambda: rotate(tmp_path),
+    )
+    c = DhanClient("1", TokenProvider.from_env({"DHAN_TOKEN_FILE": str(p)}), tr)
+    assert c.positions()[0].security_id == 42529
+    assert tr.calls == ["tok-old-AAA", "tok-new-BBB"]
+
+
+def test_second_401_after_refresh_is_not_retried_again(tmp_path: Path) -> None:
+    p = token_file(tmp_path, "tok-old-AAA", 1_000_000_000)
+    tr = Scripted(
+        [DhanError(401, "/positions", "x"), DhanError(401, "/positions", "x")],
+        lambda: rotate(tmp_path),
+    )
+    c = DhanClient("1", TokenProvider.from_env({"DHAN_TOKEN_FILE": str(p)}), tr)
+    with pytest.raises(DhanError):
+        c.positions()
+    assert len(tr.calls) == 2
+
+
+def test_file_change_is_picked_up_without_a_401(tmp_path: Path) -> None:
+    p = token_file(tmp_path, "tok-old-AAA", 1_000_000_000)
+    prov = TokenProvider.from_env({"DHAN_TOKEN_FILE": str(p)})
+    assert prov.token() == "tok-old-AAA"
+    token_file(tmp_path, "tok-new-BBB", 2_000_000_000)
+    assert prov.token() == "tok-new-BBB"
+
+
+def test_env_token_is_the_fallback_and_cannot_refresh() -> None:
+    prov = TokenProvider.from_env({"DHAN_ACCESS_TOKEN": "tok-env-CCC"})
+    assert prov.token() == "tok-env-CCC"
+    tr = Scripted([DhanError(401, "/positions", "expired")])
+    with pytest.raises(DhanError):
+        DhanClient("1", prov, tr).positions()
+    assert tr.calls == ["tok-env-CCC"]
+
+
+def test_no_token_source_is_refused() -> None:
+    with pytest.raises(ValueError):
+        TokenProvider.from_env({})
+
+
+def test_no_message_or_repr_contains_the_token(tmp_path: Path) -> None:
+    p = token_file(tmp_path, "tok-old-AAA", 1_000_000_000)
+    prov = TokenProvider.from_env({"DHAN_TOKEN_FILE": str(p)})
+    echo = DhanError(401, "/positions", "bad token tok-old-AAA")
+    tr = Scripted([echo])
+    c = DhanClient("1", prov, tr)
+    with pytest.raises(DhanError) as ei:
+        c.positions()
+    shown = [str(ei.value), repr(ei.value), repr(prov), repr(c), str(prov)]
+    assert not any("tok-old-AAA" in s for s in shown)

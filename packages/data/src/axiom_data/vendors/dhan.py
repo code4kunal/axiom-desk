@@ -7,17 +7,21 @@ The access token is passed in, never logged, and never part of an error message.
 """
 
 import json
+import os
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 BASE = "https://api.dhan.co/v2"
 NIFTY = (13, "IDX_I")  # UnderlyingScrip / UnderlyingSeg from the option-chain doc example
 CHAIN_MIN_INTERVAL_S = 3.0  # "one unique request every 3 seconds"
+IST = timezone(timedelta(hours=5, minutes=30))  # India has no DST, so a fixed offset is exact
+INTRADAY_MAX_DAYS = 90  # per the task brief; not re-checked against the live docs
 
 Transport = Callable[[str, str, dict[str, str], bytes | None], Any]
 
@@ -35,6 +39,56 @@ def urllib_transport(method: str, url: str, headers: dict[str, str], body: bytes
             return json.loads(resp.read().decode())
     except urllib.error.HTTPError as e:
         raise DhanError(e.code, url.removeprefix(BASE), e.read().decode(errors="replace")) from None
+
+
+class TokenProvider:
+    """Access token from DHAN_TOKEN_FILE (re-read when the file changes) or DHAN_ACCESS_TOKEN.
+
+    The token never appears in repr or str.
+    """
+
+    def __init__(self, path: Path | None, fixed: str | None) -> None:
+        if path is None and not fixed:
+            raise ValueError("set DHAN_TOKEN_FILE or DHAN_ACCESS_TOKEN")
+        self._path = path
+        self._token = (fixed or "").strip()
+        self._sig: tuple[int, int] | None = None
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str] = os.environ) -> "TokenProvider":
+        f = environ.get("DHAN_TOKEN_FILE")
+        return cls(Path(f) if f else None, environ.get("DHAN_ACCESS_TOKEN"))
+
+    def __repr__(self) -> str:
+        return f"TokenProvider(file={self._path is not None})"
+
+    def _read(self) -> str:
+        assert self._path is not None
+        st = self._path.stat()
+        self._sig = (st.st_mtime_ns, st.st_size)
+        self._token = self._path.read_text().strip()
+        return self._token
+
+    def token(self) -> str:
+        if self._path is None:
+            return self._token
+        st = self._path.stat()
+        # shortcut: a rewrite with identical mtime and size goes unseen until a 401, then reload()
+        return self._token if self._sig == (st.st_mtime_ns, st.st_size) else self._read()
+
+    def reload(self) -> str:
+        """Force a re-read; an env token cannot refresh, so it comes back unchanged."""
+        return self.token() if self._path is None else self._read()
+
+
+@dataclass(frozen=True, slots=True)
+class Bar:
+    ts: datetime  # IST-aware
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,22 +180,51 @@ def parse_chain(payload: dict[str, Any]) -> Chain:
 
 class DhanClient:
     def __init__(
-        self, client_id: str, access_token: str, transport: Transport = urllib_transport
+        self,
+        client_id: str,
+        access_token: str | TokenProvider,
+        transport: Transport = urllib_transport,
     ) -> None:
         if not client_id or not access_token:
             raise ValueError("Dhan client id and access token are required")
-        self._headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "access-token": access_token,
-            "client-id": client_id,
-        }
+        self._client_id = client_id
+        self._tokens = (
+            access_token
+            if isinstance(access_token, TokenProvider)
+            else TokenProvider(None, access_token)
+        )
         self._transport = transport
         self._last_chain_call: dict[str, float] = {}
 
+    def __repr__(self) -> str:
+        return f"DhanClient(client_id={self._client_id!r})"
+
+    def _send(self, method: str, path: str, raw: bytes | None, token: str) -> Any:
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "access-token": token,
+            "client-id": self._client_id,
+        }
+        try:
+            return self._transport(method, BASE + path, headers, raw)
+        except DhanError as e:
+            if token in str(e):  # a server may echo the credential back
+                raise DhanError(e.status, path, "<redacted>") from None
+            raise
+
     def _call(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         raw = None if body is None else json.dumps(body).encode()
-        return self._transport(method, BASE + path, self._headers, raw)
+        token = self._tokens.token()
+        try:
+            return self._send(method, path, raw, token)
+        except DhanError as e:
+            if e.status != 401:
+                raise
+            fresh = self._tokens.reload()
+            if fresh == token:  # same credential would fail the same way: no retry storm
+                raise
+            return self._send(method, path, raw, fresh)
 
     def positions(self) -> list[Leg]:
         return parse_positions(self._call("GET", "/positions") or [])
@@ -184,3 +267,63 @@ class DhanClient:
             },
         )
         return [float(c) for c in out.get("close", [])]
+
+    def _bars(self, path: str, body: dict[str, Any]) -> list[Bar]:
+        out: dict[str, Any] = self._call("POST", path, body) or {}
+        cols: list[list[Any]] = [
+            out.get(k, []) for k in ("open", "high", "low", "close", "volume", "timestamp")
+        ]
+        return [
+            Bar(
+                datetime.fromtimestamp(float(t), IST),
+                float(o),
+                float(h),
+                float(lo),
+                float(c),
+                float(v),
+            )
+            for o, h, lo, c, v, t in zip(*cols, strict=True)
+        ]
+
+    def daily_bars(
+        self, security_id: int, seg: str, instrument: str, start: date, end: date
+    ) -> list[Bar]:
+        """Dated daily OHLC in [start, end); toDate is non-inclusive."""
+        # UNVERIFIED: response "timestamp" is epoch seconds, also for daily candles
+        return self._bars(
+            "/charts/historical",
+            {
+                "securityId": str(security_id),
+                "exchangeSegment": seg,
+                "instrument": instrument,
+                "expiryCode": 0,
+                "oi": False,
+                "fromDate": start.isoformat(),
+                "toDate": end.isoformat(),
+            },
+        )
+
+    def intraday_5m(
+        self, security_id: int, seg: str, instrument: str, start: date, end: date
+    ) -> list[Bar]:
+        """5-minute bars for the inclusive dates [start, end], one call per 90-day window."""
+        # UNVERIFIED: whether /charts/intraday serves NIFTY spot (IDX_I)
+        # UNVERIFIED: body keys interval ("5") and fromDate/toDate as "YYYY-MM-DD HH:MM:SS"
+        bars: list[Bar] = []
+        lo = start
+        while lo <= end:
+            hi = min(lo + timedelta(days=INTRADAY_MAX_DAYS - 1), end)
+            bars += self._bars(
+                "/charts/intraday",
+                {
+                    "securityId": str(security_id),
+                    "exchangeSegment": seg,
+                    "instrument": instrument,
+                    "interval": "5",
+                    "oi": False,
+                    "fromDate": f"{lo.isoformat()} 09:15:00",
+                    "toDate": f"{hi.isoformat()} 15:30:00",
+                },
+            )
+            lo = hi + timedelta(days=1)
+        return bars
