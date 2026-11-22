@@ -191,3 +191,15 @@ def test_replayed_old_bar_leaves_state_untouched() -> None:
     # a restart that replays an older bar must not move the rule's state back
     assert book.evaluate("vrp_sign", T0 + m, {"vrp": 0.03}) is None
     assert book.to_json() == before
+
+
+@pytest.mark.parametrize("rule", [r for r in RULES if r.eod], ids=lambda r: r.id)
+def test_each_big_end_of_day_change_fires_even_after_a_big_day(rule: Rule) -> None:
+    book = InsightBook()
+    fired: list[float] = []
+    for day, v in enumerate((0.0, 25_000.0, 30_000.0, 12_000.0, 30_000.0, -25_000.0)):
+        inputs = {k: SAMPLE[k] for k in rule.inputs} | {rule.inputs[0]: v}
+        out = book.evaluate(rule.id, T0 + timedelta(days=day), inputs)
+        if out is not None:
+            fired.append(out.value)
+    assert fired == [25_000.0, 30_000.0, 30_000.0, -25_000.0]

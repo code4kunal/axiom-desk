@@ -403,6 +403,9 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path == "/ok":
             body = b'{"data": [1, 2]}'
             self.send_response(200)
+        elif self.path == "/echo":  # the credential straddles DhanError's 200-character cut
+            body = b"x" * 195 + str(self.headers["access-token"]).encode()
+            self.send_response(401)
         else:
             body = b"unauthorised"
             self.send_response(401)
@@ -437,6 +440,12 @@ def test_real_transport_401_raises_dhan_error_without_the_token(local_server: st
         urllib_transport("GET", local_server + "/nope", HDRS, None)
     assert ei.value.status == 401
     assert "tok-sock-1" not in str(ei.value)
+
+
+def test_real_transport_redacts_an_echoed_token_before_the_cut(local_server: str) -> None:
+    with pytest.raises(DhanError) as ei:
+        urllib_transport("GET", local_server + "/echo", HDRS, None)
+    assert "tok-s" not in str(ei.value)
 
 
 def test_real_transport_refused_connection_raises_url_error_without_the_token() -> None:

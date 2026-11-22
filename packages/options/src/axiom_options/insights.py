@@ -258,8 +258,11 @@ class InsightBook:
             self._tracks[rule_id] = _Track(s, s, None, bar_close)
             return None
         t.last_bar = bar_close
-        t.cond = _next(rule, inputs, v, t.cond)
-        if t.cond == t.told or (t.told_at is not None and bar_close - t.told_at < rule.hold):
+        # each daily file is its own event: no band memory, and a second big day fires again
+        t.cond = _next(rule, inputs, v, None if rule.eod else t.cond)
+        if (t.cond == t.told and not rule.eod) or (
+            t.told_at is not None and bar_close - t.told_at < rule.hold
+        ):
             return None
         prev, t.told = t.told, t.cond
         if _key(rule, t.cond) not in rule.templates:

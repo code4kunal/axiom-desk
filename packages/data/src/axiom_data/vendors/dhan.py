@@ -38,7 +38,10 @@ def urllib_transport(method: str, url: str, headers: dict[str, str], body: bytes
         with urllib.request.urlopen(req, timeout=15) as resp:
             return json.loads(resp.read().decode())
     except urllib.error.HTTPError as e:
-        raise DhanError(e.code, url.removeprefix(BASE), e.read().decode(errors="replace")) from None
+        detail = e.read().decode(errors="replace")
+        if token := headers.get("access-token"):  # before DhanError cuts it, or a part survives
+            detail = detail.replace(token, "<redacted>")
+        raise DhanError(e.code, url.removeprefix(BASE), detail) from None
 
 
 class TokenProvider:
@@ -65,9 +68,9 @@ class TokenProvider:
     def _read(self) -> str:
         assert self._path is not None
         st = self._path.stat()
-        self._sig = (st.st_mtime_ns, st.st_size)
-        self._token = self._path.read_text().strip()
-        return self._token
+        token = self._path.read_text().strip()
+        self._token, self._sig = token, (st.st_mtime_ns, st.st_size)  # token first: no stale match
+        return token
 
     def token(self) -> str:
         if self._path is None:
