@@ -166,7 +166,7 @@ class Buildup:
     expiry: date  # near-month expiry
     oi_as_of: datetime
     scope: str  # "near" or "combined" (near + next OI, expiry week)
-    price_change: float  # near contract
+    price_change: float
     oi_change: float
     label: str
 

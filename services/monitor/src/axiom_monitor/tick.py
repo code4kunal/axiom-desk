@@ -65,8 +65,8 @@ class Monitor:
         self.alerts = AlertBook(config.limits.escalation)
         self._expiries: dict[str, tuple[date, list[date]]] = {}
         self._rv: dict[str, tuple[date, float]] = {}
-        self.nearest: dict[str, tuple[date, Chain]] = {}  # last nearest-expiry chain per name
-        self.legs: list[Leg] = []  # last positions that loaded
+        self.nearest: dict[str, tuple[date, Chain]] = {}
+        self.legs: list[Leg] = []
 
     def _expiry_list(self, u: Underlying, today: date) -> list[date]:
         cached = self._expiries.get(u.name)
@@ -95,7 +95,7 @@ class Monitor:
         legs: list[Leg] | None
         try:
             legs = self.legs = self.client.positions()
-        except (DhanError, OSError, ValueError, KeyError) as e:  # OSError: network down
+        except (DhanError, OSError, ValueError, KeyError) as e:
             expired = isinstance(e, DhanError) and e.status in (401, 403)
             hint = " (token expired? regenerate it on web.dhan.co)" if expired else ""
             errors.append(f"positions: {e}{hint}; book numbers and guards are off")
@@ -169,9 +169,10 @@ class Monitor:
         oi: list[dict[str, Any]] = []
         atm_iv: float | None = None
         mkt: dict[str, Any] = {}
+        nearest_expiry = min(expiries, default=None)
         for expiry in sorted(wanted):
             chain = self.client.option_chain(u.scrip, u.seg, expiry)
-            if expiry == min(expiries):
+            if expiry == nearest_expiry:
                 self.nearest[u.name] = (expiry, chain)
                 mkt = market_numbers(chain, expiry, now)
             t = years_to_expiry(expiry, now)

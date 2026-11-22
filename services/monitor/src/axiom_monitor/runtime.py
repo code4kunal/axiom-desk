@@ -43,11 +43,11 @@ from axiom_data.vendors.nse_participant import (
     fetch_day,
 )
 from axiom_options.guards import AlertBook
-from axiom_options.insights import RULES, InsightBook
+from axiom_options.insights import RULES, Inputs, InsightBook
 from axiom_options.metrics import FutureQuote, basis, futures_buildup, locked_straddle, straddle
 
 from axiom_monitor.config import Config
-from axiom_monitor.tick import IST, DataSource, Monitor, quotes_from
+from axiom_monitor.tick import CLOSE, IST, DataSource, Monitor, quotes_from
 
 
 class Source(DataSource, Protocol):
@@ -61,7 +61,7 @@ class Source(DataSource, Protocol):
     ) -> list[dhan.Bar]: ...
 
 
-OPEN, CLOSE = time(9, 15), time(15, 30)
+OPEN = time(9, 15)
 REF_AT = time(9, 20)  # the straddle reference locks at the first clean ATM mid from here
 REF_LIVE_FOR = timedelta(minutes=5)  # after this a missing reference comes from trade history
 EOD_FROM, EOD_TO = time(19, 0), time(22, 0)  # participant OI fetch window
@@ -160,6 +160,8 @@ class Runtime:
         self.loop_error: str | None = None
         self._thread: threading.Thread | None = None
         self._trading: tuple[date, bool] | None = None
+        self._near_next: tuple[date, tuple[Contract, Contract] | LookupError] | None = None
+        self._last_saved: str | None = None
         self._evaluated_until: datetime | None = None
         self._ref_failed: date | None = None
         self._pt_next: datetime | None = None
@@ -167,8 +169,6 @@ class Runtime:
         self._pt_view: dict[str, Any] | None = None
         self._pt_late_told: date | None = None
         self._start_errors: list[str] = []
-
-    # --- state file -----------------------------------------------------------------------
 
     def _load(self) -> None:
         path = self.config.state_file
@@ -205,9 +205,13 @@ class Runtime:
             if self.participant_done is None
             else self.participant_done.isoformat(),
         }
+        text = json.dumps(data, sort_keys=True)
+        if text == self._last_saved:
+            return
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, sort_keys=True))
+        tmp.write_text(text)
         os.replace(tmp, path)
+        self._last_saved = text
 
     def _push(self, now: datetime, kind: str, text: str, **extra: Any) -> None:
         self.seq += 1
@@ -215,8 +219,6 @@ class Runtime:
             {"seq": self.seq, "kind": kind, "at": now.isoformat(timespec="seconds"), "text": text}
             | extra
         )
-
-    # --- start, history, feed -------------------------------------------------------------
 
     def start(self, now: datetime) -> None:
         """Load daily and 5-minute history so both Kalman lines start past their warm-up."""
@@ -270,9 +272,22 @@ class Runtime:
     def _futures(self, day: date) -> list[Contract]:
         """Near and next month futures; none without a scrip master (each pass says so)."""
         try:
-            return list(near_next_future(self.contracts, self.u.name, day))
+            return list(self._near_next_future(day))
         except LookupError:
             return []
+
+    def _near_next_future(self, day: date) -> tuple[Contract, Contract]:
+        if self._near_next is None or self._near_next[0] != day:
+            try:
+                found: tuple[Contract, Contract] | LookupError = near_next_future(
+                    self.contracts, self.u.name, day
+                )
+            except LookupError as e:
+                found = e
+            self._near_next = (day, found)
+        if isinstance(self._near_next[1], LookupError):
+            raise self._near_next[1]
+        return self._near_next[1]
 
     def _is_trading(self, day: date) -> bool:
         if self._trading is None or self._trading[0] != day:
@@ -323,8 +338,6 @@ class Runtime:
         self.forming = None
         if f is not None and all(b.ts != f.ts for b in self.bars5[-3:]):
             self.bars5.append(f)
-
-    # --- the compute pass -----------------------------------------------------------------
 
     def _off_reason(self, now: datetime, in_session: bool) -> str | None:
         if self.feed_state is FeedState.HALTED:
@@ -466,7 +479,7 @@ class Runtime:
         market["basis"] = market["buildup"] = None
         today = now.date()
         try:
-            near, nxt = near_next_future(self.contracts, self.u.name, today)
+            near, nxt = self._near_next_future(today)
         except LookupError as e:
             return [f"futures: {e} (scrip master missing or stale)"]
         spot = self.prices.get(self.u.scrip, {}).get("ltp") or market.get("spot")
@@ -543,7 +556,10 @@ class Runtime:
         k = compute("kalman_trend", self.daily)
         close = datetime.combine(today, CLOSE, IST)
         inputs = {"kalman_fast_daily": k["fast"][-1], "kalman_slow_daily": k["slow"][-1]}
-        ins = self.insights.evaluate("kalman_cross_daily", close, inputs)
+        self._insight(now, "kalman_cross_daily", close, inputs)
+
+    def _insight(self, now: datetime, rule_id: str, close: datetime, inputs: Inputs) -> None:
+        ins = self.insights.evaluate(rule_id, close, inputs)
         if ins is not None:
             self._push(now, "insight", ins.text, rule_id=ins.rule_id, value=ins.value)
 
@@ -583,11 +599,7 @@ class Runtime:
         for rule in RULES:
             if rule.eod or rule.id == "kalman_cross_daily":
                 continue
-            ins = self.insights.evaluate(rule.id, close, inputs)
-            if ins is not None:
-                self._push(now, "insight", ins.text, rule_id=ins.rule_id, value=ins.value)
-
-    # --- participant OI -------------------------------------------------------------------
+            self._insight(now, rule.id, close, inputs)
 
     def _participant_pass(self, now: datetime) -> list[str]:
         """Fetch the NSE participant file 19:00-22:00 every 10 minutes, and missed days."""
@@ -645,11 +657,13 @@ class Runtime:
 
     def _pt_report(self, now: datetime, day: date, ch: dict[str, Any]) -> None:
         self.participant_done = day
-        parts = [
-            f"{p} net index futures {c.net_index_futures:+,}, calls {c.net_index_calls:+,}, "
-            f"puts {c.net_index_puts:+,}"
-            for p, c in ((p, ch[p]) for p in PARTICIPANTS)
-        ]
+        parts: list[str] = []
+        for p in PARTICIPANTS:
+            c = ch[p]
+            parts.append(
+                f"{p} net index futures {c.net_index_futures:+,}, calls {c.net_index_calls:+,}, "
+                f"puts {c.net_index_puts:+,}"
+            )
         self._push(
             now,
             "participant",
@@ -667,12 +681,9 @@ class Runtime:
             "fii_net_futures_change": float(ch["FII"].net_index_futures),
             "dii_net_futures_change": float(ch["DII"].net_index_futures),
         }
-        for rule_id in ("fii_futures_swing", "dii_futures_swing"):
-            ins = self.insights.evaluate(rule_id, close, inputs)
-            if ins is not None:
-                self._push(now, "insight", ins.text, rule_id=ins.rule_id, value=ins.value)
-
-    # --- serving --------------------------------------------------------------------------
+        for rule in self.config.insight_rules:
+            if rule.eod:
+                self._insight(now, rule.id, close, inputs)
 
     def health(self) -> dict[str, Any]:
         alive = self._thread is not None and self._thread.is_alive()
@@ -729,8 +740,6 @@ class Runtime:
                 "outbox_pending": len(self.outbox),
                 "loop": self.health(),
             }
-
-    # --- the loop -------------------------------------------------------------------------
 
     def run_loop(self, stop: threading.Event) -> None:
         while not stop.is_set():

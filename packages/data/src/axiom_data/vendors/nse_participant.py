@@ -100,8 +100,8 @@ def urllib_transport(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
 
 def parse_csv(text: str) -> dict[str, ParticipantRow]:
     """Participant (and TOTAL) -> row. Raises ValueError on a missing column or participant."""
-    lines = text.splitlines()[1:]  # title row
-    reader = csv.DictReader(lines)
+    body = text.splitlines()[1:]
+    reader = csv.DictReader(body)
     rows: dict[str, ParticipantRow] = {}
     for raw in reader:
         rec = {(k or "").strip(): (v or "").strip() for k, v in raw.items()}

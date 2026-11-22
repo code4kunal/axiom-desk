@@ -83,7 +83,7 @@ class TokenProvider:
 
 @dataclass(frozen=True, slots=True)
 class Bar:
-    ts: datetime  # IST-aware
+    ts: datetime
     open: float
     high: float
     low: float
@@ -178,6 +178,20 @@ def parse_chain(payload: dict[str, Any]) -> Chain:
     return Chain(spot=float(data["last_price"]), strikes=strikes)
 
 
+def _daily_body(
+    security_id: int, seg: str, instrument: str, start: date, end: date
+) -> dict[str, Any]:
+    return {
+        "securityId": str(security_id),
+        "exchangeSegment": seg,
+        "instrument": instrument,
+        "expiryCode": 0,
+        "oi": False,
+        "fromDate": start.isoformat(),
+        "toDate": end.isoformat(),
+    }
+
+
 class DhanClient:
     def __init__(
         self,
@@ -254,17 +268,7 @@ class DhanClient:
     ) -> list[float]:
         """Daily closes in [start, end) (the doc says toDate is non-inclusive)."""
         out = self._call(
-            "POST",
-            "/charts/historical",
-            {
-                "securityId": str(security_id),
-                "exchangeSegment": seg,
-                "instrument": instrument,
-                "expiryCode": 0,
-                "oi": False,
-                "fromDate": start.isoformat(),
-                "toDate": end.isoformat(),
-            },
+            "POST", "/charts/historical", _daily_body(security_id, seg, instrument, start, end)
         )
         return [float(c) for c in out.get("close", [])]
 
@@ -291,16 +295,7 @@ class DhanClient:
         """Dated daily OHLC in [start, end); toDate is non-inclusive."""
         # UNVERIFIED: response "timestamp" is epoch seconds, also for daily candles
         return self._bars(
-            "/charts/historical",
-            {
-                "securityId": str(security_id),
-                "exchangeSegment": seg,
-                "instrument": instrument,
-                "expiryCode": 0,
-                "oi": False,
-                "fromDate": start.isoformat(),
-                "toDate": end.isoformat(),
-            },
+            "/charts/historical", _daily_body(security_id, seg, instrument, start, end)
         )
 
     def intraday_5m(
