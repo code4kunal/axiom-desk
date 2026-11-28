@@ -1,0 +1,166 @@
+{
+ "GK|dev": {
+  "cagr_pct": 25.92,
+  "max_dd_pct": -16.19,
+  "calmar": 1.601,
+  "trades": 112,
+  "win_pct": 37.5,
+  "exposure_pct": 60.7,
+  "exits": {
+   "cross_down": 80,
+   "screen_fail": 32
+  },
+  "nifty": {
+   "cagr": 24.63,
+   "calmar": 1.529
+  }
+ },
+ "GK|2024_26": {
+  "cagr_pct": -1.78,
+  "max_dd_pct": -26.51,
+  "calmar": -0.067,
+  "trades": 176,
+  "win_pct": 35.2,
+  "exposure_pct": 67.2,
+  "exits": {
+   "cross_down": 117,
+   "screen_fail": 59
+  },
+  "nifty": {
+   "cagr": 6.34,
+   "calmar": 0.416
+  }
+ },
+ "GKF|dev": {
+  "cagr_pct": 10.01,
+  "max_dd_pct": -9.27,
+  "calmar": 1.079,
+  "trades": 159,
+  "win_pct": 37.7,
+  "exposure_pct": 22.2,
+  "exits": {
+   "below_short": 148,
+   "screen_fail": 11
+  },
+  "nifty": {
+   "cagr": 24.63,
+   "calmar": 1.529
+  }
+ },
+ "GKF|2024_26": {
+  "cagr_pct": -2.14,
+  "max_dd_pct": -12.11,
+  "calmar": -0.176,
+  "trades": 293,
+  "win_pct": 32.1,
+  "exposure_pct": 30.3,
+  "exits": {
+   "below_short": 258,
+   "screen_fail": 35
+  },
+  "nifty": {
+   "cagr": 6.34,
+   "calmar": 0.416
+  }
+ },
+ "GKN|dev": {
+  "cagr_pct": 23.61,
+  "max_dd_pct": -12.9,
+  "calmar": 1.83,
+  "trades": 110,
+  "win_pct": 41.8,
+  "exposure_pct": 55.2,
+  "exits": {
+   "cross_down": 58,
+   "screen_fail": 30,
+   "nifty_down": 22
+  },
+  "nifty": {
+   "cagr": 24.63,
+   "calmar": 1.529
+  }
+ },
+ "GKN|2024_26": {
+  "cagr_pct": 3.49,
+  "max_dd_pct": -17.32,
+  "calmar": 0.202,
+  "trades": 156,
+  "win_pct": 41.7,
+  "exposure_pct": 46.7,
+  "exits": {
+   "cross_down": 65,
+   "screen_fail": 46,
+   "nifty_down": 45
+  },
+  "nifty": {
+   "cagr": 6.34,
+   "calmar": 0.416
+  }
+ },
+ "GKB|dev": {
+  "cagr_pct": 27.69,
+  "max_dd_pct": -14.48,
+  "calmar": 1.912,
+  "trades": 62,
+  "win_pct": 53.2,
+  "exposure_pct": 58.7,
+  "exits": {
+   "cross_down": 32,
+   "screen_fail": 30
+  },
+  "nifty": {
+   "cagr": 24.63,
+   "calmar": 1.529
+  }
+ },
+ "GKB|2024_26": {
+  "cagr_pct": 5.39,
+  "max_dd_pct": -22.25,
+  "calmar": 0.242,
+  "trades": 103,
+  "win_pct": 46.6,
+  "exposure_pct": 66.4,
+  "exits": {
+   "screen_fail": 56,
+   "cross_down": 47
+  },
+  "nifty": {
+   "cagr": 6.34,
+   "calmar": 0.416
+  }
+ },
+ "GKBN|dev": {
+  "cagr_pct": 24.18,
+  "max_dd_pct": -13.65,
+  "calmar": 1.771,
+  "trades": 72,
+  "win_pct": 50.0,
+  "exposure_pct": 53.9,
+  "exits": {
+   "screen_fail": 28,
+   "cross_down": 24,
+   "nifty_down": 20
+  },
+  "nifty": {
+   "cagr": 24.63,
+   "calmar": 1.529
+  }
+ },
+ "GKBN|2024_26": {
+  "cagr_pct": 8.66,
+  "max_dd_pct": -12.25,
+  "calmar": 0.707,
+  "trades": 94,
+  "win_pct": 53.2,
+  "exposure_pct": 45.3,
+  "exits": {
+   "screen_fail": 40,
+   "nifty_down": 31,
+   "cross_down": 23
+  },
+  "nifty": {
+   "cagr": 6.34,
+   "calmar": 0.416
+  }
+ }
+}

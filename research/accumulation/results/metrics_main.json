@@ -1,0 +1,84 @@
+{
+ "dev": {
+  "summary": {
+   "n": {
+    "false": 965,
+    "true": 227
+   },
+   "ret20": {
+    "false": 0.19,
+    "true": -0.08
+   },
+   "ret60": {
+    "false": 2.26,
+    "true": 3.38
+   },
+   "ret120": {
+    "false": 7.12,
+    "true": 7.55
+   },
+   "med120": {
+    "false": 3.47,
+    "true": 5.02
+   },
+   "real_pct": {
+    "false": 24.15,
+    "true": 25.11
+   },
+   "false_pct": {
+    "false": 27.88,
+    "true": 27.31
+   }
+  },
+  "verdict": {
+   "diff_pts": 0.43,
+   "ci95": [
+    -3.56,
+    4.55
+   ],
+   "real_higher": true,
+   "passed": false
+  }
+ },
+ "2024_26": {
+  "summary": {
+   "n": {
+    "false": 497,
+    "true": 73
+   },
+   "ret20": {
+    "false": -1.31,
+    "true": -1.03
+   },
+   "ret60": {
+    "false": -1.57,
+    "true": -0.03
+   },
+   "ret120": {
+    "false": -2.79,
+    "true": 0.1
+   },
+   "med120": {
+    "false": -5.2,
+    "true": -2.69
+   },
+   "real_pct": {
+    "false": 12.68,
+    "true": 16.44
+   },
+   "false_pct": {
+    "false": 40.85,
+    "true": 36.99
+   }
+  },
+  "verdict": {
+   "diff_pts": 2.89,
+   "ci95": [
+    -4.52,
+    11.01
+   ],
+   "real_higher": true,
+   "passed": false
+  }
+ }
+}
