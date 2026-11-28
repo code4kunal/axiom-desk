@@ -1,0 +1,739 @@
+{
+  "coverage": {
+    "tickers_requested": 784,
+    "tickers_with_data": 477,
+    "member_days_with_price_pct": 67.87,
+    "bad_prints_removed": 3
+  },
+  "setup_funnel_primary": {
+    "1_advance_20pct": 13544,
+    "2_poc_upper": 4886,
+    "3_reclaim_cross": 1868,
+    "4_retracement_band": 849,
+    "5_val_defended": 821,
+    "6_volume_contraction": 157,
+    "7_fillable_open": 131,
+    "8_reward_risk": 16,
+    "9_entry_after_bt_start": 15,
+    "10_rs_top30pct": 4,
+    "11_sector_top3": 1,
+    "12_regime_index_above_sma200": 1
+  },
+  "sector_top3_by_month": {
+    "2015-01-30": [
+      "Utilities",
+      "Consumer Defensive",
+      "Real Estate"
+    ],
+    "2015-02-27": [
+      "Financial Services",
+      "Consumer Defensive",
+      "Basic Materials"
+    ],
+    "2015-03-31": [
+      "Financial Services",
+      "Consumer Defensive",
+      "Basic Materials"
+    ],
+    "2015-04-30": [
+      "Energy",
+      "Utilities",
+      "Financial Services"
+    ],
+    "2015-05-29": [
+      "Healthcare",
+      "Industrials",
+      "Financial Services"
+    ],
+    "2015-06-30": [
+      "Healthcare",
+      "Consumer Defensive",
+      "Industrials"
+    ],
+    "2015-07-31": [
+      "Healthcare",
+      "Consumer Defensive",
+      "Utilities"
+    ],
+    "2015-08-31": [
+      "Consumer Defensive",
+      "Industrials",
+      "Utilities"
+    ],
+    "2015-09-30": [
+      "Utilities",
+      "Consumer Defensive",
+      "Real Estate"
+    ],
+    "2015-10-30": [
+      "Real Estate",
+      "Utilities",
+      "Consumer Defensive"
+    ],
+    "2015-11-30": [
+      "Financial Services",
+      "Consumer Defensive",
+      "Real Estate"
+    ],
+    "2015-12-31": [
+      "Healthcare",
+      "Consumer Defensive",
+      "Utilities"
+    ],
+    "2016-01-29": [
+      "Utilities",
+      "Consumer Defensive",
+      "Healthcare"
+    ],
+    "2016-02-29": [
+      "Utilities",
+      "Consumer Defensive",
+      "Financial Services"
+    ],
+    "2016-03-31": [
+      "Financial Services",
+      "Consumer Cyclical",
+      "Utilities"
+    ],
+    "2016-04-29": [
+      "Financial Services",
+      "Industrials",
+      "Utilities"
+    ],
+    "2016-05-31": [
+      "Energy",
+      "Financial Services",
+      "Utilities"
+    ],
+    "2016-06-30": [
+      "Utilities",
+      "Consumer Defensive",
+      "Energy"
+    ],
+    "2016-07-29": [
+      "Healthcare",
+      "Utilities",
+      "Financial Services"
+    ],
+    "2016-08-31": [
+      "Consumer Defensive",
+      "Communication Services",
+      "Financial Services"
+    ],
+    "2016-09-30": [
+      "Industrials",
+      "Energy",
+      "Healthcare"
+    ],
+    "2016-10-31": [
+      "Utilities",
+      "Industrials",
+      "Consumer Defensive"
+    ],
+    "2016-11-30": [
+      "Energy",
+      "Basic Materials",
+      "Industrials"
+    ],
+    "2016-12-30": [
+      "Utilities",
+      "Basic Materials",
+      "Real Estate"
+    ],
+    "2017-01-31": [
+      "Utilities",
+      "Healthcare",
+      "Real Estate"
+    ],
+    "2017-02-28": [
+      "Utilities",
+      "Healthcare",
+      "Real Estate"
+    ],
+    "2017-03-31": [
+      "Healthcare",
+      "Utilities",
+      "Industrials"
+    ],
+    "2017-04-28": [
+      "Healthcare",
+      "Utilities",
+      "Basic Materials"
+    ],
+    "2017-05-31": [
+      "Healthcare",
+      "Utilities",
+      "Consumer Defensive"
+    ],
+    "2017-06-30": [
+      "Healthcare",
+      "Financial Services",
+      "Consumer Defensive"
+    ],
+    "2017-07-31": [
+      "Financial Services",
+      "Utilities",
+      "Technology"
+    ],
+    "2017-08-31": [
+      "Utilities",
+      "Industrials",
+      "Consumer Cyclical"
+    ],
+    "2017-09-29": [
+      "Financial Services",
+      "Basic Materials",
+      "Industrials"
+    ],
+    "2017-10-31": [
+      "Utilities",
+      "Industrials",
+      "Healthcare"
+    ],
+    "2017-11-30": [
+      "Industrials",
+      "Utilities",
+      "Basic Materials"
+    ],
+    "2017-12-29": [
+      "Industrials",
+      "Consumer Defensive",
+      "Healthcare"
+    ],
+    "2018-01-31": [
+      "Industrials",
+      "Healthcare",
+      "Consumer Defensive"
+    ],
+    "2018-02-28": [
+      "Healthcare",
+      "Industrials",
+      "Technology"
+    ],
+    "2018-03-29": [
+      "Utilities",
+      "Real Estate",
+      "Healthcare"
+    ],
+    "2018-04-30": [
+      "Utilities",
+      "Real Estate",
+      "Financial Services"
+    ],
+    "2018-05-31": [
+      "Utilities",
+      "Real Estate",
+      "Energy"
+    ],
+    "2018-06-29": [
+      "Utilities",
+      "Real Estate",
+      "Healthcare"
+    ],
+    "2018-07-31": [
+      "Utilities",
+      "Healthcare",
+      "Real Estate"
+    ],
+    "2018-08-31": [
+      "Industrials",
+      "Healthcare",
+      "Utilities"
+    ],
+    "2018-09-28": [
+      "Healthcare",
+      "Industrials",
+      "Basic Materials"
+    ],
+    "2018-10-31": [
+      "Communication Services",
+      "Utilities",
+      "Consumer Defensive"
+    ],
+    "2018-11-30": [
+      "Utilities",
+      "Consumer Defensive",
+      "Healthcare"
+    ],
+    "2018-12-31": [
+      "Healthcare",
+      "Utilities",
+      "Consumer Defensive"
+    ],
+    "2019-01-31": [
+      "Technology",
+      "Utilities",
+      "Industrials"
+    ],
+    "2019-02-28": [
+      "Utilities",
+      "Technology",
+      "Financial Services"
+    ],
+    "2019-03-29": [
+      "Utilities",
+      "Healthcare",
+      "Technology"
+    ],
+    "2019-04-30": [
+      "Financial Services",
+      "Utilities",
+      "Industrials"
+    ],
+    "2019-05-31": [
+      "Utilities",
+      "Industrials",
+      "Financial Services"
+    ],
+    "2019-06-28": [
+      "Industrials",
+      "Basic Materials",
+      "Healthcare"
+    ],
+    "2019-07-31": [
+      "Healthcare",
+      "Industrials",
+      "Basic Materials"
+    ],
+    "2019-08-30": [
+      "Utilities",
+      "Healthcare",
+      "Consumer Defensive"
+    ],
+    "2019-09-30": [
+      "Utilities",
+      "Healthcare",
+      "Real Estate"
+    ],
+    "2019-10-31": [
+      "Industrials",
+      "Consumer Cyclical",
+      "Healthcare"
+    ],
+    "2019-11-29": [
+      "Industrials",
+      "Healthcare",
+      "Financial Services"
+    ],
+    "2019-12-31": [
+      "Industrials",
+      "Utilities",
+      "Energy"
+    ],
+    "2020-01-31": [
+      "Utilities",
+      "Consumer Defensive",
+      "Financial Services"
+    ],
+    "2020-02-28": [
+      "Healthcare",
+      "Industrials",
+      "Consumer Defensive"
+    ],
+    "2020-03-31": [
+      "Healthcare",
+      "Consumer Defensive",
+      "Real Estate"
+    ],
+    "2020-04-30": [
+      "Healthcare",
+      "Consumer Defensive",
+      "Industrials"
+    ],
+    "2020-05-29": [
+      "Healthcare",
+      "Industrials",
+      "Consumer Defensive"
+    ],
+    "2020-06-30": [
+      "Healthcare",
+      "Consumer Defensive",
+      "Energy"
+    ],
+    "2020-07-31": [
+      "Healthcare",
+      "Consumer Defensive",
+      "Industrials"
+    ],
+    "2020-08-31": [
+      "Industrials",
+      "Healthcare",
+      "Consumer Defensive"
+    ],
+    "2020-09-30": [
+      "Industrials",
+      "Basic Materials",
+      "Consumer Cyclical"
+    ],
+    "2020-10-30": [
+      "Utilities",
+      "Industrials",
+      "Financial Services"
+    ],
+    "2020-11-30": [
+      "Technology",
+      "Financial Services",
+      "Healthcare"
+    ],
+    "2020-12-31": [
+      "Technology",
+      "Healthcare",
+      "Energy"
+    ],
+    "2021-01-29": [
+      "Real Estate",
+      "Communication Services",
+      "Healthcare"
+    ],
+    "2021-02-26": [
+      "Real Estate",
+      "Basic Materials",
+      "Energy"
+    ],
+    "2021-03-31": [
+      "Basic Materials",
+      "Financial Services",
+      "Real Estate"
+    ],
+    "2021-04-30": [
+      "Basic Materials",
+      "Utilities",
+      "Industrials"
+    ],
+    "2021-05-28": [
+      "Industrials",
+      "Financial Services",
+      "Real Estate"
+    ],
+    "2021-06-30": [
+      "Industrials",
+      "Healthcare",
+      "Energy"
+    ],
+    "2021-07-30": [
+      "Industrials",
+      "Utilities",
+      "Healthcare"
+    ],
+    "2021-08-31": [
+      "Industrials",
+      "Utilities",
+      "Financial Services"
+    ],
+    "2021-09-30": [
+      "Financial Services",
+      "Industrials",
+      "Energy"
+    ],
+    "2021-10-29": [
+      "Energy",
+      "Financial Services",
+      "Industrials"
+    ],
+    "2021-11-30": [
+      "Industrials",
+      "Basic Materials",
+      "Real Estate"
+    ],
+    "2021-12-31": [
+      "Industrials",
+      "Basic Materials",
+      "Utilities"
+    ],
+    "2022-01-31": [
+      "Financial Services",
+      "Healthcare",
+      "Utilities"
+    ],
+    "2022-02-28": [
+      "Healthcare",
+      "Financial Services",
+      "Energy"
+    ],
+    "2022-03-31": [
+      "Real Estate",
+      "Utilities",
+      "Financial Services"
+    ],
+    "2022-04-29": [
+      "Consumer Defensive",
+      "Financial Services",
+      "Real Estate"
+    ],
+    "2022-05-31": [
+      "Utilities",
+      "Energy",
+      "Financial Services"
+    ],
+    "2022-06-30": [
+      "Consumer Defensive",
+      "Healthcare",
+      "Financial Services"
+    ],
+    "2022-07-29": [
+      "Industrials",
+      "Technology",
+      "Consumer Defensive"
+    ],
+    "2022-08-31": [
+      "Utilities",
+      "Industrials",
+      "Financial Services"
+    ],
+    "2022-09-30": [
+      "Healthcare",
+      "Financial Services",
+      "Industrials"
+    ],
+    "2022-10-31": [
+      "Financial Services",
+      "Industrials",
+      "Energy"
+    ],
+    "2022-11-30": [
+      "Financial Services",
+      "Basic Materials",
+      "Consumer Cyclical"
+    ],
+    "2022-12-30": [
+      "Utilities",
+      "Consumer Cyclical",
+      "Healthcare"
+    ],
+    "2023-01-31": [
+      "Basic Materials",
+      "Consumer Cyclical",
+      "Real Estate"
+    ],
+    "2023-02-28": [
+      "Industrials",
+      "Healthcare",
+      "Basic Materials"
+    ],
+    "2023-03-31": [
+      "Utilities",
+      "Consumer Defensive",
+      "Industrials"
+    ],
+    "2023-04-28": [
+      "Utilities",
+      "Consumer Defensive",
+      "Healthcare"
+    ],
+    "2023-05-31": [
+      "Industrials",
+      "Real Estate",
+      "Consumer Defensive"
+    ],
+    "2023-06-30": [
+      "Industrials",
+      "Financial Services",
+      "Real Estate"
+    ],
+    "2023-07-31": [
+      "Financial Services",
+      "Energy",
+      "Industrials"
+    ],
+    "2023-08-31": [
+      "Energy",
+      "Industrials",
+      "Financial Services"
+    ],
+    "2023-09-29": [
+      "Financial Services",
+      "Energy",
+      "Utilities"
+    ],
+    "2023-10-31": [
+      "Financial Services",
+      "Utilities",
+      "Industrials"
+    ],
+    "2023-11-30": [
+      "Financial Services",
+      "Utilities",
+      "Industrials"
+    ],
+    "2023-12-29": [
+      "Healthcare",
+      "Consumer Cyclical",
+      "Industrials"
+    ],
+    "2024-01-31": [
+      "Healthcare",
+      "Consumer Cyclical",
+      "Industrials"
+    ],
+    "2024-02-29": [
+      "Industrials",
+      "Consumer Cyclical",
+      "Healthcare"
+    ],
+    "2024-03-28": [
+      "Utilities",
+      "Financial Services",
+      "Basic Materials"
+    ],
+    "2024-04-30": [
+      "Utilities",
+      "Real Estate",
+      "Energy"
+    ],
+    "2024-05-31": [
+      "Utilities",
+      "Financial Services",
+      "Real Estate"
+    ],
+    "2024-06-28": [
+      "Real Estate",
+      "Financial Services",
+      "Healthcare"
+    ],
+    "2024-07-31": [
+      "Financial Services",
+      "Industrials",
+      "Utilities"
+    ],
+    "2024-08-30": [
+      "Financial Services",
+      "Utilities",
+      "Industrials"
+    ],
+    "2024-09-30": [
+      "Financial Services",
+      "Industrials",
+      "Communication Services"
+    ],
+    "2024-10-31": [
+      "Financial Services",
+      "Industrials",
+      "Communication Services"
+    ],
+    "2024-11-29": [
+      "Financial Services",
+      "Industrials",
+      "Real Estate"
+    ],
+    "2024-12-31": [
+      "Financial Services",
+      "Healthcare",
+      "Communication Services"
+    ],
+    "2025-01-31": [
+      "Healthcare",
+      "Financial Services",
+      "Basic Materials"
+    ],
+    "2025-02-28": [
+      "Utilities",
+      "Real Estate",
+      "Financial Services"
+    ],
+    "2025-03-31": [
+      "Utilities",
+      "Energy",
+      "Consumer Defensive"
+    ],
+    "2025-04-30": [
+      "Utilities",
+      "Industrials",
+      "Consumer Cyclical"
+    ],
+    "2025-05-30": [
+      "Financial Services",
+      "Healthcare",
+      "Industrials"
+    ],
+    "2025-06-30": [
+      "Healthcare",
+      "Industrials",
+      "Financial Services"
+    ],
+    "2025-07-31": [
+      "Utilities",
+      "Industrials",
+      "Healthcare"
+    ],
+    "2025-08-29": [
+      "Financial Services",
+      "Industrials",
+      "Consumer Cyclical"
+    ],
+    "2025-09-30": [
+      "Utilities",
+      "Financial Services",
+      "Industrials"
+    ],
+    "2025-10-31": [
+      "Energy",
+      "Industrials",
+      "Healthcare"
+    ],
+    "2025-11-28": [
+      "Utilities",
+      "Healthcare",
+      "Energy"
+    ],
+    "2025-12-31": [
+      "Financial Services",
+      "Industrials",
+      "Healthcare"
+    ],
+    "2026-01-30": [
+      "Financial Services",
+      "Utilities",
+      "Industrials"
+    ],
+    "2026-02-27": [
+      "Utilities",
+      "Financial Services",
+      "Industrials"
+    ],
+    "2026-03-31": [
+      "Utilities",
+      "Energy",
+      "Basic Materials"
+    ],
+    "2026-04-30": [
+      "Financial Services",
+      "Real Estate",
+      "Energy"
+    ],
+    "2026-05-29": [
+      "Real Estate",
+      "Financial Services",
+      "Industrials"
+    ],
+    "2026-06-30": [
+      "Utilities",
+      "Industrials",
+      "Financial Services"
+    ],
+    "2026-07-31": [
+      "Healthcare",
+      "Financial Services",
+      "Industrials"
+    ],
+    "2026-08-31": [
+      "Healthcare",
+      "Financial Services",
+      "Industrials"
+    ],
+    "2026-09-30": [
+      "Healthcare",
+      "Technology",
+      "Industrials"
+    ],
+    "2026-10-30": [
+      "Industrials",
+      "Utilities",
+      "Financial Services"
+    ],
+    "2026-11-13": [
+      "Utilities",
+      "Industrials",
+      "Financial Services"
+    ]
+  }
+}

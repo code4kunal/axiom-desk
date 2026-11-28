@@ -1,0 +1,260 @@
+{
+ "sect3": {
+  "cagr_pct": 14.65,
+  "max_dd_pct": -45.87,
+  "dd_peak": "2018-08-28",
+  "dd_trough": "2020-03-23",
+  "calmar": 0.319,
+  "sharpe_rf0": 0.786,
+  "beta": 1.03,
+  "vol_pct": 20.4,
+  "position_win_pct": 56.5,
+  "month_win_pct": 60.0,
+  "roll12m_win_pct": 68.8
+ },
+ "sect3_trend": {
+  "cagr_pct": 13.86,
+  "max_dd_pct": -24.5,
+  "dd_peak": "2021-11-09",
+  "dd_trough": "2022-10-11",
+  "calmar": 0.566,
+  "sharpe_rf0": 0.874,
+  "beta": 0.532,
+  "vol_pct": 16.8,
+  "position_win_pct": 58.5,
+  "month_win_pct": 60.0,
+  "roll12m_win_pct": 68.1
+ },
+ "sect3_etf_trend": {
+  "cagr_pct": 6.3,
+  "max_dd_pct": -35.94,
+  "dd_peak": "2017-10-13",
+  "dd_trough": "2019-12-19",
+  "calmar": 0.175,
+  "sharpe_rf0": 0.373,
+  "beta": 0.208,
+  "vol_pct": 23.9,
+  "position_win_pct": 64.0,
+  "month_win_pct": 60.0,
+  "roll12m_win_pct": 58.4
+ },
+ "sect_ew": {
+  "cagr_pct": 14.9,
+  "max_dd_pct": -40.99,
+  "dd_peak": "2018-01-24",
+  "dd_trough": "2020-03-23",
+  "calmar": 0.364,
+  "sharpe_rf0": 0.913,
+  "beta": 1.036,
+  "vol_pct": 17.1,
+  "position_win_pct": 57.9,
+  "month_win_pct": 61.1,
+  "roll12m_win_pct": 79.9
+ },
+ "lms|raw": {
+  "cagr_pct": 26.1,
+  "max_dd_pct": -44.56,
+  "dd_peak": "2018-08-31",
+  "dd_trough": "2020-03-24",
+  "calmar": 0.586,
+  "sharpe_rf0": 1.078,
+  "beta": 1.028,
+  "vol_pct": 24.8,
+  "position_win_pct": 52.8,
+  "month_win_pct": 67.4,
+  "roll12m_win_pct": 74.5
+ },
+ "lms|safe": {
+  "cagr_pct": 25.78,
+  "max_dd_pct": -39.43,
+  "dd_peak": "2018-01-09",
+  "dd_trough": "2019-08-01",
+  "calmar": 0.654,
+  "sharpe_rf0": 1.201,
+  "beta": 0.548,
+  "vol_pct": 21.4,
+  "position_win_pct": 52.5,
+  "month_win_pct": 63.2,
+  "roll12m_win_pct": 74.8
+ },
+ "lms|sectsafe": {
+  "cagr_pct": 26.28,
+  "max_dd_pct": -36.09,
+  "dd_peak": "2018-01-09",
+  "dd_trough": "2019-08-01",
+  "calmar": 0.728,
+  "sharpe_rf0": 1.204,
+  "beta": 0.612,
+  "vol_pct": 21.7,
+  "position_win_pct": 52.6,
+  "month_win_pct": 66.3,
+  "roll12m_win_pct": 74.2
+ },
+ "lms70_sect30": {
+  "cagr_pct": 23.21,
+  "max_dd_pct": -36.62,
+  "dd_peak": "2018-08-31",
+  "dd_trough": "2020-03-24",
+  "calmar": 0.634,
+  "sharpe_rf0": 1.152,
+  "beta": 0.87,
+  "vol_pct": 20.3,
+  "position_win_pct": 53.6,
+  "month_win_pct": 69.5,
+  "roll12m_win_pct": 75.6
+ },
+ "lms|mid": {
+  "cagr_pct": 26.19,
+  "max_dd_pct": -36.29,
+  "dd_peak": "2018-01-09",
+  "dd_trough": "2019-08-01",
+  "calmar": 0.722,
+  "sharpe_rf0": 1.182,
+  "beta": 0.625,
+  "vol_pct": 22.2,
+  "position_win_pct": 53.1,
+  "month_win_pct": 68.4,
+  "roll12m_win_pct": 74.9
+ },
+ "lms|breadth": {
+  "cagr_pct": 21.27,
+  "max_dd_pct": -49.14,
+  "dd_peak": "2018-08-31",
+  "dd_trough": "2020-03-24",
+  "calmar": 0.433,
+  "sharpe_rf0": 0.972,
+  "beta": 0.821,
+  "vol_pct": 23.0,
+  "position_win_pct": 51.5,
+  "month_win_pct": 69.5,
+  "roll12m_win_pct": 65.7
+ },
+ "lms|nifty_mid": {
+  "cagr_pct": 25.72,
+  "max_dd_pct": -36.29,
+  "dd_peak": "2018-01-09",
+  "dd_trough": "2019-08-01",
+  "calmar": 0.709,
+  "sharpe_rf0": 1.202,
+  "beta": 0.594,
+  "vol_pct": 21.3,
+  "position_win_pct": 52.8,
+  "month_win_pct": 66.3,
+  "roll12m_win_pct": 74.7
+ },
+ "months_holding": {
+  "sect3": {
+   "sec_realty": 43,
+   "sec_metal": 37,
+   "sec_it": 31,
+   "sec_psubank": 29,
+   "sec_energy": 28,
+   "sec_fmcg": 24,
+   "sec_finserv": 20,
+   "sec_pse": 18,
+   "sec_auto": 14,
+   "sec_pharma": 13,
+   "sec_bank": 13,
+   "sec_consumption": 9,
+   "sec_mnc": 8,
+   "sec_infra": 1
+  },
+  "sect3_trend": {
+   "gilt": 38,
+   "gold": 34,
+   "sec_realty": 32,
+   "sec_metal": 30,
+   "sec_it": 25,
+   "sec_energy": 21,
+   "sec_psubank": 21,
+   "sec_pse": 16,
+   "sec_fmcg": 15,
+   "sec_finserv": 15,
+   "liquid": 14,
+   "sec_auto": 11,
+   "sec_bank": 10,
+   "sec_pharma": 8,
+   "sec_consumption": 4,
+   "sec_mnc": 3
+  },
+  "sect3_etf_trend": {
+   "gilt": 75,
+   "gold": 59,
+   "liquid": 34,
+   "sec_pse": 30,
+   "sec_bank": 24,
+   "sec_psubank": 18,
+   "sec_it": 7,
+   "sec_pharma": 4
+  }
+ },
+ "risk_off_months": {
+  "nifty": 23,
+  "mid": 26,
+  "breadth": 24,
+  "nifty_or_mid": 31,
+  "mid_off_2018_19": [
+   "2018-03",
+   "2018-05",
+   "2018-06",
+   "2018-07",
+   "2018-09",
+   "2018-10",
+   "2018-11",
+   "2018-12",
+   "2019-01",
+   "2019-02",
+   "2019-07",
+   "2019-08",
+   "2019-09",
+   "2019-10"
+  ]
+ },
+ "etf_investable_sectors_per_year": {
+  "2016": [
+   "pse"
+  ],
+  "2017": [
+   "pse"
+  ],
+  "2018": [
+   "bank",
+   "pse"
+  ],
+  "2019": [
+   "bank",
+   "pse"
+  ],
+  "2020": [
+   "bank",
+   "pse"
+  ],
+  "2021": [
+   "bank",
+   "it",
+   "pse",
+   "psubank"
+  ],
+  "2022": [
+   "bank",
+   "it",
+   "pharma",
+   "pse",
+   "psubank"
+  ],
+  "2023": [
+   "bank",
+   "it",
+   "pharma",
+   "pse",
+   "psubank"
+  ]
+ },
+ "NIFTYBEES": {
+  "cagr_pct": 14.63,
+  "max_dd_pct": -36.34,
+  "calmar": 0.402,
+  "sharpe_rf0": 0.984,
+  "roll12m_win_pct": 90.0
+ }
+}
