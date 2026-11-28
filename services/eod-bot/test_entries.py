@@ -1,15 +1,24 @@
+import datetime as dt
+from typing import Any
+
 import core
 import entries
 import pandas as pd
 import pytest
 
+Candle = tuple[float, float, float, float, float]
 
-def day_bars(date, first, rest_close=100.0, n=5):
+
+def day_bars(
+    date: dt.date | str, first: Candle, rest_close: float = 100.0, n: int = 5
+) -> list[dict[str, Any]]:
     """One session of 5-min bars: `first` = (open, high, low, close, volume), then n flat
     bars."""
     t0 = pd.Timestamp(f"{date} 09:15")
     o, h, lo, c, v = first
-    rows = [{"date": t0, "open": o, "high": h, "low": lo, "close": c, "volume": v}]
+    rows: list[dict[str, Any]] = [
+        {"date": t0, "open": o, "high": h, "low": lo, "close": c, "volume": v}
+    ]
     rows += [
         {
             "date": t0 + pd.Timedelta(minutes=5 * (i + 1)),
@@ -24,8 +33,8 @@ def day_bars(date, first, rest_close=100.0, n=5):
     return rows
 
 
-def session(today_first, prior_first_vol=1000):
-    rows = []
+def session(today_first: Candle, prior_first_vol: float = 1000) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
     for d in pd.bdate_range("2026-11-16", periods=10):  # 10 prior sessions closing at 100
         rows += day_bars(d.date(), (100, 100.5, 99.5, 100, prior_first_vol))
     rows += day_bars("2026-11-30", today_first, rest_close=today_first[3])
@@ -58,7 +67,7 @@ def test_strong_start_levels():
         ((101.0, 109, 100.8, 102.6, 3000), "stop"),  # range too wide for a small stop
     ],
 )
-def test_weak_starts_rejected(first, reason):
+def test_weak_starts_rejected(first: Candle, reason: str):
     s = entries.strong_start(session(first))
     assert not s["ok"] and reason in s["reason"]
 

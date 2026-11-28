@@ -8,8 +8,14 @@ sessions.
 - Qullamaggie: only press when the index is above a rising 10/20-day EMA.
 """
 
+from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING, Any
+
 import core
 import pandas as pd
+
+if TYPE_CHECKING:
+    from _typeshed import SupportsKeysAndGetItem
 
 SECTORS = (
     "Nifty Auto", "Nifty Bank", "Nifty PSU Bank", "Nifty Private Bank",
@@ -36,7 +42,11 @@ INDUSTRY_SECTOR = {
 }  # fmt: skip
 
 
-def tag_setups(rows, industry: dict, sec: pd.DataFrame) -> pd.DataFrame:
+def tag_setups(
+    rows: "Iterable[SupportsKeysAndGetItem[str, Any]]",
+    industry: Mapping[str, str],
+    sec: pd.DataFrame,
+) -> pd.DataFrame:
     """rows: watchlist setups (symbol, screener, ...). Adds industry, sector index and its
     quadrant."""
     q = sec.set_index("sector")["quadrant"]
@@ -63,13 +73,13 @@ def breadth(close: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def distribution_days(ix: pd.DataFrame, window=25) -> pd.Series:
+def distribution_days(ix: pd.DataFrame, window: int = 25) -> "pd.Series[float]":
     chg = ix["close"] / ix["close"].shift(1) - 1
     dd = (chg <= -0.002) & (ix["volume"] > ix["volume"].shift(1))
     return dd.rolling(window).sum()
 
 
-def _ladder(score: int):
+def ladder(score: int) -> tuple[float, str]:
     """(exposure fraction, stance) for a 0-6 score."""
     return (
         (1.0, "PRESS: full size, take every A setup") if score == 6
@@ -79,7 +89,7 @@ def _ladder(score: int):
     )  # fmt: skip
 
 
-def assess(ix: pd.DataFrame, br: pd.DataFrame, vix: pd.DataFrame) -> dict:
+def assess(ix: pd.DataFrame, br: pd.DataFrame, vix: pd.DataFrame) -> dict[str, Any]:
     """ix: Nifty OHLCV (oldest first), br: breadth(), vix: India VIX closes. Uses the last row
     of each."""
     t = core.add_indicators(ix)
@@ -96,7 +106,7 @@ def assess(ix: pd.DataFrame, br: pd.DataFrame, vix: pd.DataFrame) -> dict:
         "fewer than 5 distribution days (25 sessions)": dd < 5,
     }  # fmt: skip
     score = sum(checks.values())
-    exposure, stance = _ladder(score)
+    exposure, stance = ladder(score)
     hedge = (r["close"] < r["sma_50"] and dd >= 5) or (
         vix_now > 1.2 * vix_5 and r["close"] < r["ema_20"]
     )
@@ -110,11 +120,11 @@ def assess(ix: pd.DataFrame, br: pd.DataFrame, vix: pd.DataFrame) -> dict:
     }  # fmt: skip
 
 
-def sectors(idx: pd.DataFrame, bench="Nifty 50") -> pd.DataFrame:
+def sectors(idx: pd.DataFrame, bench: str = "Nifty 50") -> pd.DataFrame:
     """idx: long frame date/name/OHLCV/pe/pb. Relative strength vs bench, RSI, RVOL, valuation
     vs own mean."""
     base = idx[idx["name"] == bench].set_index("date")["close"]
-    rows = []
+    rows: list[dict[str, Any]] = []
     for name, g in idx[idx["name"].isin(SECTORS)].groupby("name"):
         g = g.sort_values("date").reset_index(drop=True)
         t = core.add_indicators(g).iloc[-1]
@@ -122,7 +132,7 @@ def sectors(idx: pd.DataFrame, bench="Nifty 50") -> pd.DataFrame:
         rs_1m = t["ret_21"] - (b[-1] / b[-22] - 1)
         rs_3m = t["ret_63"] - (b[-1] / b[-64] - 1)
         rows.append({
-            "sector": name.replace("Nifty ", ""), "ret_1m": t["ret_21"], "rs_1m": rs_1m,
+            "sector": str(name).replace("Nifty ", ""), "ret_1m": t["ret_21"], "rs_1m": rs_1m,
             "rs_3m": rs_3m,
             "rsi": t["rsi_14"], "rvol": t["rvol"], "above_50": bool(t["close"] > t["sma_50"]),
             "pe": g["pe"].iloc[-1], "pe_vs_mean": g["pe"].iloc[-1] / g["pe"].mean() - 1,
@@ -133,7 +143,7 @@ def sectors(idx: pd.DataFrame, bench="Nifty 50") -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values("rs_1m", ascending=False)
 
 
-def run():
+def run() -> tuple[dict[str, Any], pd.DataFrame, dict[str, str]]:
     """Load stored NSE data, print the desk briefing."""
     import nse_eod
 
@@ -149,7 +159,7 @@ def run():
 def setups_by_sector(tags: pd.DataFrame) -> str:
     lines = ["SETUPS BY SECTOR (trade leaders first, size down laggards)"]
     order = {"LEADING": 0, "IMPROVING": 1, "WEAKENING": 2, "LAGGING": 3, "n/a": 4}
-    for q, g in sorted(tags.groupby("quadrant"), key=lambda x: order[x[0]]):
+    for q, g in sorted(tags.groupby("quadrant"), key=lambda x: order[str(x[0])]):
         lines.append(
             f"[{q}] "
             + ", ".join(f"{r.symbol} ({r.industry}; {r.screener})" for r in g.itertuples())
@@ -157,7 +167,7 @@ def setups_by_sector(tags: pd.DataFrame) -> str:
     return "\n".join(lines)
 
 
-def briefing(a: dict, sec: pd.DataFrame) -> str:
+def briefing(a: Mapping[str, Any], sec: pd.DataFrame) -> str:
     lines = [
         f"MARKET {a['score']}/6 -> {a['stance']} (exposure {a['exposure']:.0%})",
         f"Nifty {a['nifty']:.0f}  RSI {a['nifty_rsi']:.0f}  RVOL {a['nifty_rvol']:.2f}  "

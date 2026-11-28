@@ -2,8 +2,11 @@
 
 import datetime as dt
 import os
+import sqlite3
 import time
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 import core
 import notify
@@ -17,31 +20,35 @@ TOKEN_FILE = Path(__file__).with_name(".kite_token")
 HIST_SLEEP = 0.35  # Kite historical API allows ~3 req/s
 
 
-def login():
+def login() -> None:
     """Manual daily login: open URL, log in, paste request_token from the redirect URL."""
     k = KiteConnect(os.environ["KITE_API_KEY"])
     print("Open and log in:\n", k.login_url())
     request_token = input("Paste request_token from the redirect URL: ").strip()
-    session = k.generate_session(request_token, api_secret=os.environ["KITE_API_SECRET"])
+    session: dict[str, Any] = k.generate_session(
+        request_token, api_secret=os.environ["KITE_API_SECRET"]
+    )
     TOKEN_FILE.write_text(session["access_token"])
     TOKEN_FILE.chmod(0o600)
     print("Logged in; token saved.")
 
 
-def _access_token():
+def _access_token() -> str:
     if not TOKEN_FILE.exists():
         raise SystemExit("No token. Run: python bot.py login")
     return TOKEN_FILE.read_text().strip()
 
 
-def client():
+def client() -> Any:
     k = KiteConnect(os.environ["KITE_API_KEY"])
     k.set_access_token(_access_token())
     return k
 
 
-def universe(k, spec):
-    eq = [i for i in k.instruments("NSE") if i["segment"] == "NSE" and i["instrument_type"] == "EQ"]
+def universe(k: Any, spec: str) -> list[dict[str, Any]]:
+    eq: list[dict[str, Any]] = [
+        i for i in k.instruments("NSE") if i["segment"] == "NSE" and i["instrument_type"] == "EQ"
+    ]
     if spec == "all":
         return eq
     wanted = {s.strip().upper() for s in Path(spec).read_text().split() if s.strip()}
@@ -52,16 +59,16 @@ def universe(k, spec):
     return found
 
 
-def candles(k, token, days):
+def candles(k: Any, token: int, days: int) -> pd.DataFrame:
     to = dt.date.today()
-    rows = k.historical_data(token, to - dt.timedelta(days=days), to, "day")
+    rows: list[dict[str, Any]] = k.historical_data(token, to - dt.timedelta(days=days), to, "day")
     return pd.DataFrame(rows)
 
 
-def run_screen(cfg, for_date):
+def run_screen(cfg: dict[str, Any], for_date: str) -> list[tuple[str, core.Setup]]:
     k = client()
     con = store.connect()
-    hits = []
+    hits: list[tuple[str, core.Setup]] = []
     insts = universe(k, cfg.get("universe", "all"))
     for n, inst in enumerate(insts, 1):
         try:
@@ -93,11 +100,11 @@ def run_screen(cfg, for_date):
     return hits
 
 
-def with_tokens(k, rows):
+def with_tokens(k: Any, rows: Iterable[sqlite3.Row | dict[str, Any]]) -> list[dict[str, Any]]:
     """Rows screened from NSE bhavcopy carry token 0; fill Kite instrument tokens by symbol."""
     rows = [dict(r) for r in rows]
     if any(not r["token"] for r in rows):
-        m = {i["tradingsymbol"]: i["instrument_token"] for i in universe(k, "all")}
+        m: dict[str, int] = {i["tradingsymbol"]: i["instrument_token"] for i in universe(k, "all")}
         for r in rows:
             r["token"] = r["token"] or m.get(r["symbol"], 0)
     missing = [r["symbol"] for r in rows if not r["token"]]
@@ -106,7 +113,7 @@ def with_tokens(k, rows):
     return [r for r in rows if r["token"]]
 
 
-def run_watch(until=dt.time(15, 31)):
+def run_watch(until: dt.time = dt.time(15, 31)) -> None:
     con = store.connect()
     today = dt.date.today().isoformat()
     rows = store.active(con, today)
@@ -114,28 +121,28 @@ def run_watch(until=dt.time(15, 31)):
         print("Nothing to watch.")
         return
     state = {r["id"]: r for r in with_tokens(client(), rows)}
-    by_token = {}
+    by_token: dict[int, list[dict[str, Any]]] = {}
     for r in state.values():
         by_token.setdefault(r["token"], []).append(r)
     tokens = list(by_token)
 
     kws = KiteTicker(os.environ["KITE_API_KEY"], _access_token())
 
-    def on_connect(ws, _resp):
+    def on_connect(ws: Any, _resp: Any) -> None:
         ws.subscribe(tokens)
         ws.set_mode(ws.MODE_LTP, tokens)
         print(f"Watching {len(state)} setups on {len(tokens)} symbols")
 
-    def on_ticks(ws, ticks):
+    def on_ticks(ws: Any, ticks: list[dict[str, Any]]) -> None:
         for t in ticks:
             for r, event in core.advance(by_token.get(t["instrument_token"], []), t["last_price"]):
                 store.set_status(con, r["id"], r["status"])
                 notify.alert(event, r, t["last_price"])
 
-    def on_error(ws, code, reason):
+    def on_error(ws: Any, code: int, reason: str) -> None:
         print(f"ticker error {code}: {reason}")
 
-    def on_reconnect(ws, attempts):
+    def on_reconnect(ws: Any, attempts: int) -> None:
         print(f"ticker reconnecting, attempt {attempts}")
 
     kws.on_connect, kws.on_ticks, kws.on_error, kws.on_reconnect = (
@@ -153,7 +160,7 @@ def run_watch(until=dt.time(15, 31)):
         print("Watcher stopped.")
 
 
-def run_strong_start(or_minutes=5):
+def run_strong_start(or_minutes: int = 5) -> None:
     """Run after the opening-range candle closes (09:20 for 5-min, 09:30 for 15-min), before
     `watch`.
     Strong start -> move setup to opening-range levels; weak start -> mark it skipped."""
@@ -162,11 +169,13 @@ def run_strong_start(or_minutes=5):
     k = client()
     con = store.connect()
     today = dt.date.today()
-    ticks = {i["instrument_token"]: i["tick_size"] or 0.05 for i in k.instruments("NSE")}
+    ticks: dict[int, float] = {
+        i["instrument_token"]: i["tick_size"] or 0.05 for i in k.instruments("NSE")
+    }
     interval = (
         f"{or_minutes}minute"  # UNVERIFIED: Kite interval names (minute, 5minute, 15minute, ...)
     )
-    lines = []
+    lines: list[str] = []
     for r in with_tokens(k, store.active(con, today.isoformat())):
         if r["side"] != "long" or r["status"] != "pending":
             continue

@@ -9,7 +9,7 @@ import store
 import yaml
 
 
-def next_weekday(d):
+def next_weekday(d: dt.date) -> dt.date:
     # shortcut: ignores NSE holidays; watcher picks the latest batch <= today, so holidays just roll
     # over
     d += dt.timedelta(days=1)
@@ -18,7 +18,7 @@ def next_weekday(d):
     return d
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("login")
@@ -53,6 +53,7 @@ def main(argv=None):
     o.add_argument("--live", action="store_true", help="real orders; also needs env DHAN_LIVE=1")
     sub.add_parser("sync", help="Dhan Super Order book -> watchlist statuses; show positions")
     sub.add_parser("regime", help="market regime, exposure, hedge flag, sector rotation")
+    sub.add_parser("paper", help="paper-trade recent setups with the backtested exit rules")
     ls = sub.add_parser("list")
     ls.add_argument("--date", default=dt.date.today().isoformat())
     a = sub.add_parser("add")
@@ -123,13 +124,25 @@ def main(argv=None):
             fx_io.run_watch(until if until > now else until + dt.timedelta(days=1))
         return
 
+    after_screen = False
     if args.cmd == "screen" and args.source == "bhavcopy":
         import nse_eod
 
         cfg = yaml.safe_load(Path(args.config).read_text())
         nse_eod.sync(args.sessions)
         nse_eod.run_screen(cfg, next_weekday(dt.date.today()).isoformat())
-        args.cmd = "regime"  # every EOD screen ends with the market briefing
+        after_screen = True
+        args.cmd = "paper"  # every EOD screen ends with paper status, then the market briefing
+    if args.cmd == "paper":
+        import notify
+        import nse_eod
+        import paper
+
+        today = dt.date.today().isoformat()
+        notify.send(paper.report(paper.run(nse_eod.connect(), store.connect(), today), today))
+        if not after_screen:
+            return
+        args.cmd = "regime"
     if args.cmd == "regime":
         import notify
         import regime

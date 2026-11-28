@@ -6,9 +6,13 @@ Volume profile is a daily-bar approximation of a fixed-range volume profile (FRV
 """
 
 import math
+from typing import TypedDict, Unpack
 
 import numpy as np
 import pandas as pd
+
+# metric name -> value: bool flags, int lengths, float ratios/levels (nan when undetermined)
+Metrics = dict[str, float | bool]
 
 FLAG_KEYS = (
     "flag_ok",
@@ -29,14 +33,41 @@ FLAG_KEYS = (
     "poc_breakout",
     "flag_above_poc",
 )
-EMPTY = {
+EMPTY: Metrics = {
     k: (
         False if k in ("flag_ok", "flag_above_pivot", "contracting", "flag_above_poc") else math.nan
     )
     for k in FLAG_KEYS
 }
 
-DEFAULTS = {
+
+class FlagConfig(TypedDict):
+    base_min: int
+    base_max_depth: float
+    breakout_lookback: int
+    breakout_vol_x: float
+    move_min: float
+    flag_min: int
+    flag_max: int
+    flag_max_depth: float
+    tight_max: float
+    dryup_max: float
+
+
+class FlagParams(TypedDict, total=False):
+    base_min: int
+    base_max_depth: float
+    breakout_lookback: int
+    breakout_vol_x: float
+    move_min: float
+    flag_min: int
+    flag_max: int
+    flag_max_depth: float
+    tight_max: float
+    dryup_max: float
+
+
+DEFAULTS: FlagConfig = {
     "base_min": 126,  # ~6 months of sessions
     "base_max_depth": 0.50,  # base high/low - 1
     "breakout_lookback": 60,  # breakout must be within this many bars before the peak
@@ -50,7 +81,7 @@ DEFAULTS = {
 }
 
 
-def volume_profile(df: pd.DataFrame, bins: int = 24):
+def volume_profile(df: pd.DataFrame, bins: int = 24) -> tuple[float, float, float]:
     """Return (poc, value_area_low, value_area_high) using typical price per bar."""
     tp = (df["high"] + df["low"] + df["close"]) / 3
     lo, hi = df["low"].min(), df["high"].max()
@@ -60,7 +91,8 @@ def volume_profile(df: pd.DataFrame, bins: int = 24):
     i = int(hist.argmax())
     poc = (edges[i] + edges[i + 1]) / 2
     order = np.argsort(hist)[::-1]
-    keep, total = [], hist.sum()
+    keep: list[np.intp] = []
+    total = hist.sum()
     for j in order:  # widen the value area by volume until it holds 70%
         keep.append(j)
         if hist[keep].sum() >= 0.7 * total:
@@ -68,8 +100,8 @@ def volume_profile(df: pd.DataFrame, bins: int = 24):
     return float(poc), float(edges[min(keep)]), float(edges[max(keep) + 1])
 
 
-def tight_flag(df: pd.DataFrame, **params) -> dict:
-    p = {**DEFAULTS, **params}
+def tight_flag(df: pd.DataFrame, **params: Unpack[FlagParams]) -> Metrics:
+    p: FlagConfig = {**DEFAULTS, **params}
     n = len(df)
     if n < p["base_min"] + p["flag_min"] + 2:
         return dict(EMPTY)
@@ -105,7 +137,7 @@ def tight_flag(df: pd.DataFrame, **params) -> dict:
     poc, _, _ = volume_profile(df.iloc[b : peak + 1])
     flag_pivot, flag_stop = float(fh[-5:].max()), float(fl[-5:].min())
 
-    m = {
+    m: Metrics = {
         "base_len": p["base_min"],
         "base_depth": float(base_hi[b] / base_lo[b] - 1),
         "breakout_vol_x": float(v[b] / avg_vol50[b]),
@@ -135,7 +167,33 @@ def tight_flag(df: pd.DataFrame, **params) -> dict:
     return m
 
 
-BOTTOM_DEFAULTS = {
+class BottomConfig(TypedDict):
+    fall_min: float
+    thrust_min: float
+    thrust_max_bars: int
+    thrust_vol_x: float
+    peak_window: int
+    flag_min: int
+    flag_max_depth: float
+    give_back_max: float
+    tight_max: float
+    dryup_max: float
+
+
+class BottomParams(TypedDict, total=False):
+    fall_min: float
+    thrust_min: float
+    thrust_max_bars: int
+    thrust_vol_x: float
+    peak_window: int
+    flag_min: int
+    flag_max_depth: float
+    give_back_max: float
+    tight_max: float
+    dryup_max: float
+
+
+BOTTOM_DEFAULTS: BottomConfig = {
     "fall_min": 0.30,  # thrust low vs prior 6-month high
     "thrust_min": 0.30,  # peak high vs thrust low
     "thrust_max_bars": 7,  # low -> peak within this many sessions
@@ -151,12 +209,12 @@ BOTTOM_KEYS = (
     "bottom_ok", "fall_pct", "thrust_pct", "thrust_bars", "thrust_vol_x", "flag_len", "flag_depth",
     "give_back", "tight_5", "flag_vol_ratio", "flag_pivot", "flag_stop", "sl_pct",
 )  # fmt: skip
-BOTTOM_EMPTY = {k: (False if k == "bottom_ok" else math.nan) for k in BOTTOM_KEYS}
+BOTTOM_EMPTY: Metrics = {k: (False if k == "bottom_ok" else math.nan) for k in BOTTOM_KEYS}
 
 
-def bottom_flag(df: pd.DataFrame, **params) -> dict:
+def bottom_flag(df: pd.DataFrame, **params: Unpack[BottomParams]) -> Metrics:
     """Long fall -> sudden high-volume thrust of 30%+ in about a week -> tight flag."""
-    p = {**BOTTOM_DEFAULTS, **params}
+    p: BottomConfig = {**BOTTOM_DEFAULTS, **params}
     h, lo, c, v = (df[k].to_numpy(float) for k in ("high", "low", "close", "volume"))
     n = len(df)
     if n < 126 + 50 + p["peak_window"]:

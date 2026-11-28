@@ -1,9 +1,11 @@
 import datetime as dt
 import io
 import zipfile
+from pathlib import Path
 
 import nse_eod
 import pandas as pd
+import pytest
 
 # Real header from BhavCopy_NSE_CM_0_0_0_20261126_F_0000.csv
 HEADER = (
@@ -13,7 +15,7 @@ HEADER = (
 )
 
 
-def row(date, sym, series, o, h, lo, c, v):
+def row(date: str, sym: str, series: str, o: float, h: float, lo: float, c: float, v: int) -> str:
     return (
         f"{date},{date},CM,NSE,STK,1,INE000000000,{sym},{series},,,,,{sym} LTD,"
         f"{o},{h},{lo},{c},{c},{o},,{c},,,"
@@ -21,7 +23,7 @@ def row(date, sym, series, o, h, lo, c, v):
     )
 
 
-def bhav_zip(date, rows):
+def bhav_zip(date: str, rows: list[str]) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr(
@@ -31,7 +33,7 @@ def bhav_zip(date, rows):
     return buf.getvalue()
 
 
-def test_parse_keeps_eq_be_and_maps_columns():
+def test_parse_keeps_eq_be_and_maps_columns() -> None:
     z = bhav_zip(
         "2026-11-26",
         [
@@ -53,11 +55,13 @@ def test_parse_keeps_eq_be_and_maps_columns():
     )
 
 
-def test_sync_skips_weekends_records_holidays_and_stops(tmp_path, monkeypatch):
-    calls = []
+def test_sync_skips_weekends_records_holidays_and_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[dt.date] = []
     holiday = dt.date(2026, 11, 24)
 
-    def fake_fetch(day):
+    def fake_fetch(day: dt.date) -> pd.DataFrame | None:
         calls.append(day)
         if day == holiday:
             return None
@@ -83,7 +87,7 @@ def test_sync_skips_weekends_records_holidays_and_stops(tmp_path, monkeypatch):
     assert calls == []  # everything cached, holiday remembered
 
 
-def test_load_drops_split_suspects(tmp_path):
+def test_load_drops_split_suspects(tmp_path: Path) -> None:
     con = nse_eod.connect(tmp_path / "e.db")
     days = pd.bdate_range("2026-01-01", periods=70)
     for i, d in enumerate(days):
@@ -105,11 +109,11 @@ def test_load_drops_split_suspects(tmp_path):
     assert data["OK"]["date"].is_monotonic_increasing
 
 
-def test_tick_for():
+def test_tick_for() -> None:
     assert nse_eod.tick_for(120) == 0.01 and nse_eod.tick_for(1396.2) == 0.05
 
 
-def test_parse_old_format_matches_new_columns():
+def test_parse_old_format_matches_new_columns() -> None:
     text = (
         "SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP,TOTALTRADES,ISIN,\n"
         "182D040124,TB,99.9,99.9,99.9,99.9,99.9,99.75,2000,199800,29-DEC-2023,1,IN002023Y144,\n"

@@ -9,6 +9,7 @@ import json
 import os
 import threading
 import time
+from typing import Any
 
 import core
 import notify
@@ -22,13 +23,13 @@ WS = "wss://ws.twelvedata.com/v1/quotes/price"
 FX_SLEEP = 8  # shortcut: Basic plan = 8 credits/min (1 per symbol), lower it on a paid plan
 
 
-def tick_for(symbol):
+def tick_for(symbol: str) -> float:
     if symbol.startswith(("XAU", "XAG")):
         return 0.01
     return 0.001 if "JPY" in symbol else 0.00001
 
 
-def parse_series(payload):
+def parse_series(payload: dict[str, Any]) -> pd.DataFrame:
     """Twelve Data time_series JSON -> oldest-first DataFrame; raises on API error payload."""
     if payload.get("status") != "ok":
         raise RuntimeError(f"twelvedata: {payload.get('code')} {payload.get('message')}")
@@ -41,7 +42,7 @@ def parse_series(payload):
     return df.sort_values("datetime").reset_index(drop=True)
 
 
-def candles(symbol, days):
+def candles(symbol: str, days: int) -> pd.DataFrame:
     r = requests.get(
         REST,
         params={"symbol": symbol, "interval": "1day", "outputsize": days},
@@ -52,9 +53,9 @@ def candles(symbol, days):
     return parse_series(r.json())
 
 
-def run_screen(fx_cfg, for_date):
+def run_screen(fx_cfg: dict[str, Any], for_date: str) -> list[tuple[str, core.Setup]]:
     con = store.connect()
-    hits = []
+    hits: list[tuple[str, core.Setup]] = []
     for sym in fx_cfg["symbols"]:
         try:
             df = candles(sym, fx_cfg.get("history_days", 400))
@@ -79,23 +80,23 @@ def run_screen(fx_cfg, for_date):
     return hits
 
 
-def run_watch(until: dt.datetime):
+def run_watch(until: dt.datetime) -> None:
     con = store.connect()
     rows = store.active(con, dt.date.today().isoformat(), market="FX")
     if not rows:
         print("Nothing to watch.")
         return
-    by_symbol = {}
+    by_symbol: dict[str, list[dict[str, Any]]] = {}
     for r in rows:
         by_symbol.setdefault(r["symbol"], []).append(dict(r))
     sub = json.dumps({"action": "subscribe", "params": {"symbols": ",".join(by_symbol)}})
 
-    def on_open(ws):
+    def on_open(ws: websocket.WebSocketApp) -> None:
         ws.send(sub)
         print(f"Watching {len(rows)} FX setups on {len(by_symbol)} pairs")
 
-    def on_message(ws, msg):
-        m = json.loads(msg)
+    def on_message(ws: websocket.WebSocketApp, msg: str) -> None:
+        m: dict[str, Any] = json.loads(msg)
         if m.get("event") == "price" and m.get("symbol") in by_symbol:
             for r, event in core.advance(by_symbol[m["symbol"]], float(m["price"])):
                 store.set_status(con, r["id"], r["status"])
@@ -103,10 +104,11 @@ def run_watch(until: dt.datetime):
         elif m.get("event") == "subscribe-status" and m.get("fails"):
             print(f"subscribe failed for: {m['fails']}")  # e.g. plan lacks WebSocket for that pair
 
-    def on_error(ws, err):
+    def on_error(ws: websocket.WebSocketApp, err: Exception) -> None:
         print(f"ws error: {err}")
 
-    app = websocket.WebSocketApp(
+    # websocket-client is only partly annotated (run_forever/close); Any at this boundary
+    app: Any = websocket.WebSocketApp(
         WS,
         header={"X-TD-APIKEY": os.environ["TWELVEDATA_API_KEY"]},
         on_open=on_open,

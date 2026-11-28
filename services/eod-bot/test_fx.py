@@ -1,4 +1,6 @@
 import math
+from pathlib import Path
+from typing import Any
 
 import core
 import fx_io
@@ -6,7 +8,7 @@ import pytest
 import store
 
 
-def series(n=60, last=None):
+def series(n: int = 60, last: dict[str, str] | None = None) -> dict[str, Any]:
     """Twelve Data-shaped payload, newest first, string prices, no volume (as for forex)."""
     vals = [
         {
@@ -27,19 +29,19 @@ def series(n=60, last=None):
     }
 
 
-def test_parse_series_orders_oldest_first_and_floats():
+def test_parse_series_orders_oldest_first_and_floats() -> None:
     df = fx_io.parse_series(series(last={"close": "1.12000"}))
     assert df["datetime"].is_monotonic_increasing
     assert df["close"].iloc[-1] == 1.12
     assert math.isnan(df["volume"].iloc[-1])
 
 
-def test_parse_series_raises_on_api_error():
+def test_parse_series_raises_on_api_error() -> None:
     with pytest.raises(RuntimeError, match="429"):
         fx_io.parse_series({"code": 429, "message": "run out of credits", "status": "error"})
 
 
-def test_fx_breakout_levels_keep_5_decimals():
+def test_fx_breakout_levels_keep_5_decimals() -> None:
     sc = {
         "name": "fx",
         "side": "long",
@@ -59,7 +61,7 @@ def test_fx_breakout_levels_keep_5_decimals():
     }
 
 
-def test_volume_rule_never_matches_forex():
+def test_volume_rule_never_matches_forex() -> None:
     sc = {
         "name": "v",
         "side": "long",
@@ -73,11 +75,11 @@ def test_volume_rule_never_matches_forex():
 
 
 @pytest.mark.parametrize("sym,tick", [("EUR/USD", 0.00001), ("USD/JPY", 0.001), ("XAU/USD", 0.01)])
-def test_tick_for(sym, tick):
+def test_tick_for(sym: str, tick: float) -> None:
     assert fx_io.tick_for(sym) == tick
 
 
-def test_markets_have_independent_batches(tmp_path):
+def test_markets_have_independent_batches(tmp_path: Path) -> None:
     con = store.connect(tmp_path / "w.db")
     store.add(con, "2026-11-27", "INFY", 1, "bo", "long", 10, 9, 12)  # NSE batch made Thu for Fri
     store.add(con, "2026-11-28", "EUR/USD", 0, "fx", "long", 1.1, 1.0, 1.3, market="FX")
@@ -87,8 +89,10 @@ def test_markets_have_independent_batches(tmp_path):
     assert [r["symbol"] for r in fx] == ["EUR/USD"]
 
 
-def test_advance_fires_once_per_level():
-    rows = [{"status": "pending", "side": "long", "entry": 1.1, "stop": 1.0, "target": 1.3}]
+def test_advance_fires_once_per_level() -> None:
+    rows: list[dict[str, Any]] = [
+        {"status": "pending", "side": "long", "entry": 1.1, "stop": 1.0, "target": 1.3}
+    ]
     assert [e for _, e in core.advance(rows, 1.1)] == ["ENTRY"]
     assert core.advance(rows, 1.15) == []  # no repeat while price stays above entry
     assert [e for _, e in core.advance(rows, 1.31)] == ["TARGET"]

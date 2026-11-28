@@ -5,10 +5,32 @@ relative volume -> buy the break of the opening-range high, stop at the opening-
 day).
 """
 
+import datetime as dt
+from typing import Any, TypedDict, Unpack
+
 import core
 import pandas as pd
 
-DEFAULTS = {
+
+class StrongStartConfig(TypedDict):
+    min_gap: float
+    max_gap: float
+    rvol_min: float
+    max_sl: float
+    adr_mult: float
+    lookback_days: int
+
+
+class StrongStartParams(TypedDict, total=False):
+    min_gap: float
+    max_gap: float
+    rvol_min: float
+    max_sl: float
+    adr_mult: float
+    lookback_days: int
+
+
+DEFAULTS: StrongStartConfig = {
     "min_gap": 0.0,  # open must be above previous close
     "max_gap": 0.03,  # "minor" gap; bigger gaps are EPs, handled by their own screener
     "rvol_min": 1.5,  # first-candle volume vs average first candle of prior days
@@ -20,29 +42,33 @@ DEFAULTS = {
 
 def daily_range(bars: pd.DataFrame) -> float:
     """Average (day high / day low - 1) over the prior days in intraday bars."""
-    day = bars["date"].dt.date
+    day: pd.Series[dt.date] = bars["date"].dt.date
     g = bars[day < day.iloc[-1]].groupby(day)
     return float((g["high"].max() / g["low"].min() - 1).mean())
 
 
 def strong_start(
-    bars: pd.DataFrame, tick: float = 0.05, adr: float | None = None, **params
-) -> dict:
+    bars: pd.DataFrame,
+    tick: float = 0.05,
+    adr: float | None = None,
+    **params: Unpack[StrongStartParams],
+) -> dict[str, Any]:
     """bars: intraday candles (bar size = opening-range length), columns
     date/open/high/low/close/volume,
     oldest first, covering today plus prior days. Today's first bar is the opening range."""
-    p = {**DEFAULTS, **params}
-    day = bars["date"].dt.date
+    p: StrongStartConfig = {**DEFAULTS, **params}
+    day: pd.Series[dt.date] = bars["date"].dt.date
     today = day.iloc[-1]
     prior, tb = bars[day < today], bars[day == today]
     if prior.empty or tb.empty:
         return {"ok": False, "reason": "need today and at least one prior day"}
     orb = tb.iloc[0]
     prev_close = float(prior["close"].iloc[-1])
-    first_bars = prior.groupby(prior["date"].dt.date).head(1)["volume"].tail(p["lookback_days"])
+    prior_day: pd.Series[dt.date] = prior["date"].dt.date
+    first_bars = prior.groupby(prior_day).head(1)["volume"].tail(p["lookback_days"])
     gap = orb["open"] / prev_close - 1
     rvol = orb["volume"] / first_bars.mean()
-    entry = core._round_tick(orb["high"] + tick, tick)
+    entry = core.round_tick(orb["high"] + tick, tick)
     stop = float(orb["low"])
     out = {
         "gap": float(gap),
@@ -76,7 +102,7 @@ def retarget(
     old_stop: float,
     old_target: float,
     tick: float = 0.05,
-):
+) -> float:
     """Keep the setup's original reward:risk multiple when moving to opening-range levels."""
     r_multiple = (old_target - old_entry) / (old_entry - old_stop)
-    return core._round_tick(entry + r_multiple * (entry - stop), tick)
+    return core.round_tick(entry + r_multiple * (entry - stop), tick)

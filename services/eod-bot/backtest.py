@@ -9,13 +9,20 @@ Usage: .venv311/bin/python backtest.py [--years 3] [--screeners tight_flag,botto
 """
 
 import argparse
+import sqlite3
+from collections.abc import Iterable
 from multiprocessing import Pool
 from pathlib import Path
+from typing import Any, TypedDict, cast
 
 import core
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 import yaml
+
+FloatArray = npt.NDArray[np.float64]
+Screener = dict[str, Any]  # one entry of config.yaml's screeners list
 
 ENTRY_WINDOW = 5  # sessions a pending buy-stop stays live
 MAX_HOLD = 40  # sessions; then exit at close
@@ -25,14 +32,37 @@ TRAIL_LOOKBACK = 10  # trail: stop = lowest low of the last N sessions once +1R
 MODES = ("3r", "trail", "be", "ema", "confirm")
 
 
-def confirm_fill(c, v, avg_v, t, entry):
+class Trade(TypedDict):
+    fill_i: int
+    exit_i: int
+    entry: float
+    exit: float
+    r: float
+    open: bool
+
+
+def confirm_fill(
+    c: FloatArray, v: FloatArray, avg_v: FloatArray, t: int, entry: float
+) -> int | None:
     """First session in the window that CLOSES above entry on >= 1.5x average volume
     (buy at that close)."""
     return next((i for i in range(t + 1, min(t + 1 + ENTRY_WINDOW, len(c)))
                  if c[i] >= entry and v[i] >= 1.5 * avg_v[i]), None)  # fmt: skip
 
 
-def simulate(o, h, lo, c, t, entry, stop, target, mode="3r", ema=None, close_fill=None):
+def simulate(
+    o: FloatArray,
+    h: FloatArray,
+    lo: FloatArray,
+    c: FloatArray,
+    t: int,
+    entry: float,
+    stop: float,
+    target: float,
+    mode: str = "3r",
+    ema: FloatArray | None = None,
+    close_fill: int | None = None,
+) -> Trade | None:
     """Arrays oldest first; signal on bar t. Returns dict or None if never filled. Stop checked
     before target
     on the same bar (conservative); gaps fill at the open.
@@ -52,9 +82,9 @@ def simulate(o, h, lo, c, t, entry, stop, target, mode="3r", ema=None, close_fil
             return None
         px = max(o[fill], entry)
     risk = (px if close_fill is not None else entry) - stop
-    if px <= stop:  # opened below the stop: no trade
+    if risk <= 0:  # entry at/below stop; also implies the fill is above the stop
         return None
-    cur_stop, exit_px, exit_i = stop, None, None
+    cur_stop, exit_px, exit_i = stop, None, -1  # exit_i is only read once exit_px is set
     first = fill + 1 if close_fill is not None else fill
     has_target = mode in ("3r", "be", "confirm")
     for i in range(first, min(fill + MAX_HOLD, n)):
@@ -66,24 +96,29 @@ def simulate(o, h, lo, c, t, entry, stop, target, mode="3r", ema=None, close_fil
             exit_px, exit_i = o[i], i
         elif has_target and h[i] >= target:
             exit_px, exit_i = target, i
-        elif mode == "ema" and i > fill and c[i] < ema[i]:
-            exit_px, exit_i = c[i], i
+        elif mode == "ema" and i > fill:
+            if ema is None:  # same crash point as the old `ema[i]` on None
+                raise TypeError("mode='ema' needs ema")
+            if c[i] < ema[i]:
+                exit_px, exit_i = c[i], i
         if exit_px is not None:
             break
         if mode == "be" and c[i] >= px + risk:
             cur_stop = max(cur_stop, px)
         if mode == "trail" and c[i] >= entry + risk:
             cur_stop = max(cur_stop, lo[max(fill, i - TRAIL_LOOKBACK + 1) : i + 1].min())
+    still_open = False
     if exit_px is None:  # time stop, or data ended (open trade marked at last close)
         exit_i = min(fill + MAX_HOLD, n) - 1
         exit_px = c[exit_i]
+        still_open = exit_i == n - 1 and exit_i < fill + MAX_HOLD - 1
     # R = planned risk (position sized at plan)
     return {"fill_i": fill, "exit_i": exit_i, "entry": px, "exit": exit_px,
             "r": (exit_px - px) / risk,
-            "open": exit_i == n - 1 and exit_i < fill + MAX_HOLD - 1}  # fmt: skip
+            "open": still_open}  # fmt: skip
 
 
-def candidates(df: pd.DataFrame) -> np.ndarray:
+def candidates(df: pd.DataFrame) -> npt.NDArray[np.bool_]:
     """Cheap vectorised pre-filter: liquid, and a 20%+ move into a recent high
     (both patterns need one)."""
     hi31 = df["high"].rolling(31).max()
@@ -97,12 +132,15 @@ FEATURES = ("ret_63", "adr_20", "rvol", "rsi_14", "atr_ext_50", "move_pct", "fla
             "thrust_pct", "give_back")  # fmt: skip
 
 
-def scan_symbol(args):
+def scan_symbol(
+    args: tuple[str, pd.DataFrame, list[Screener], str, FloatArray],
+) -> list[dict[str, Any]]:
     sym, df, screeners, start_date, rs = args
     o, h, lo, c, v = (df[k].to_numpy(float) for k in ("open", "high", "low", "close", "volume"))
     ema = df["close"].ewm(span=10, adjust=False).mean().to_numpy()
     avg_v = df["volume"].shift(1).rolling(50).mean().to_numpy()
-    cand, dates, out = candidates(df), df["date"].to_numpy(), []
+    cand, dates = candidates(df), df["date"].to_numpy()
+    out: list[dict[str, Any]] = []
     for sc in screeners:
         busy = dict.fromkeys(
             MODES, -1
@@ -119,7 +157,7 @@ def scan_symbol(args):
             for mode in MODES:
                 if t <= busy[mode]:
                     continue
-                cf = None
+                cf: int | None = None
                 if mode == "confirm":
                     cf = confirm_fill(c, v, avg_v, t, setup["entry"])
                     tr = None if cf is None else simulate(o, h, lo, c, t, setup["entry"],
@@ -155,7 +193,7 @@ def scan_symbol(args):
 
 
 def summarize(tr: pd.DataFrame) -> pd.DataFrame:
-    def stats(g):
+    def stats(g: pd.DataFrame) -> "pd.Series[float]":
         r = g["r"].to_numpy()
         eq = np.cumsum(r[np.argsort(g["fill"].to_numpy(), kind="stable")])
         return pd.Series({
@@ -167,10 +205,12 @@ def summarize(tr: pd.DataFrame) -> pd.DataFrame:
             "avg_hold": g["hold"].mean(),
         })  # fmt: skip
 
-    return tr.groupby(["screener", "mode"]).apply(stats, include_groups=False)
+    # pandas 3 (pinned 3.1.1) already excludes group keys; stubs lack include_groups.
+    # cast: stubs type a Series-returning apply as Series | DataFrame; per-group Series -> DataFrame
+    return cast(pd.DataFrame, tr.groupby(["screener", "mode"]).apply(stats))
 
 
-def regime_features(con, dates) -> pd.DataFrame:
+def regime_features(con: sqlite3.Connection, dates: Iterable[str]) -> pd.DataFrame:
     """What our regime model showed at each signal date's close: score, exposure, breadth,
     extension."""
     import nse_eod
@@ -181,13 +221,14 @@ def regime_features(con, dates) -> pd.DataFrame:
     br = regime.breadth(close)
     ix, vix = nse_eod.load_index(con), nse_eod.load_index(con, "India VIX")
     ext = core.add_indicators(ix).set_index("date")
-    rows = {}
+    rows: dict[str, dict[str, float]] = {}
     for d in sorted(set(dates)):
         i = ix[ix["date"] <= d]
         b, v = br[br.index <= d], vix[vix["date"] <= d]
         if len(i) > 60 and len(b) > 70 and len(v) > 6:
             a = regime.assess(i, b, v)
-            e = ext.loc[i["date"].iloc[-1]]
+            last: str = i["date"].iloc[-1]
+            e = ext.loc[last]
             rows[d] = {"score": a["score"], "exposure": a["exposure"], "t2108": a["t2108"],
                        "ratio10": a["ratio10"],
                        "t2108_5d": b["t2108"].iloc[-1] - b["t2108"].iloc[-6],
@@ -195,7 +236,7 @@ def regime_features(con, dates) -> pd.DataFrame:
     return pd.DataFrame.from_dict(rows, orient="index")
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     import nse_eod
 
     p = argparse.ArgumentParser()

@@ -14,6 +14,10 @@ dev = [
   "pytest>=8",
   "ruff>=0.6",
   "pyright>=1.1.380",
+  "pandas-stubs>=3.1.0.261029",
+  "types-pyyaml>=6.0.12.20261122",
+  "types-requests>=2.33.0.20261030",
+  "sqlalchemy>=2.1.9",
 ]
 
 [tool.uv]

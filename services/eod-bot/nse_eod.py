@@ -9,9 +9,13 @@ import sqlite3
 import time
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import requests
+
+if TYPE_CHECKING:
+    import core
 
 DB = Path(__file__).with_name("eod.db")
 URL = "https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_{d:%Y%m%d}_F_0000.csv.zip"
@@ -29,7 +33,7 @@ COLS = {
 SPLIT_LIKE = 0.6  # open/prev_close below this ~ split or bonus, not a real move
 
 
-def connect(path=DB):
+def connect(path: str | Path = DB) -> sqlite3.Connection:
     con = sqlite3.connect(str(path))
     con.execute(
         "create table if not exists eod(date text, symbol text, series text, open real, high real,"
@@ -47,7 +51,7 @@ def parse(zip_bytes: bytes) -> pd.DataFrame:
     return df[["date", "symbol", "series", "open", "high", "low", "close", "volume"]]
 
 
-def fetch(day: dt.date):
+def fetch(day: dt.date) -> pd.DataFrame | None:
     """DataFrame for one session, or None if NSE has no file (holiday/weekend/not yet published)."""
     r = requests.get(URL.format(d=day), headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
     if r.status_code == 404:  # before 2024 NSE only has the old-format file
@@ -73,7 +77,12 @@ def parse_old(zip_bytes: bytes) -> pd.DataFrame:
     })  # fmt: skip
 
 
-def sync(sessions=300, con=None, sleep=1.0, today=None):
+def sync(
+    sessions: int = 300,
+    con: sqlite3.Connection | None = None,
+    sleep: float = 1.0,
+    today: dt.date | None = None,
+) -> int:
     """Make sure the last `sessions` trading days are stored; only downloads missing days."""
     con = con or connect()
     have = {d for (d,) in con.execute("select distinct date from eod")}
@@ -107,14 +116,15 @@ def sync(sessions=300, con=None, sleep=1.0, today=None):
     return found
 
 
-def load(con=None, min_sessions=60):
+def load(con: sqlite3.Connection | None = None, min_sessions: int = 60) -> dict[str, pd.DataFrame]:
     """{symbol: oldest-first OHLCV DataFrame}; split-suspect symbols dropped."""
     con = con or connect()
     df = pd.read_sql(
         "select date, symbol, open, high, low, close, volume from eod order by symbol, date",
         con,
     )
-    out, suspects = {}, []
+    out: dict[str, pd.DataFrame] = {}
+    suspects: list[str] = []
     for sym, g in df.groupby("symbol", sort=False):
         g = g.reset_index(drop=True)
         if len(g) < min_sessions:
@@ -122,9 +132,9 @@ def load(con=None, min_sessions=60):
         # shortcut: drops split/bonus stocks instead of adjusting; add corporate-action adjustment
         # if it hides leaders
         if (g["open"] / g["close"].shift(1)).min() < SPLIT_LIKE:
-            suspects.append(sym)
+            suspects.append(str(sym))
             continue
-        out[sym] = g
+        out[str(sym)] = g
     if suspects:
         print(f"skipped {len(suspects)} split/bonus-suspect symbols (unadjusted data)")
     return out
@@ -135,7 +145,9 @@ def tick_for(price: float) -> float:
     return 0.01 if price < 250 else 0.05
 
 
-def run_screen(cfg, for_date, con=None):
+def run_screen(
+    cfg: dict[str, Any], for_date: str, con: sqlite3.Connection | None = None
+) -> "list[tuple[str, core.Setup]]":
     """Screen every stored NSE symbol on bhavcopy candles; save hits to the watchlist."""
     import core
     import notify
@@ -143,7 +155,7 @@ def run_screen(cfg, for_date, con=None):
 
     data = load(con)
     wl = store.connect()
-    hits = []
+    hits: list[tuple[str, core.Setup]] = []
     for sym, df in data.items():
         tick = tick_for(df["close"].iloc[-1])
         for sc in cfg["screeners"]:
@@ -152,7 +164,7 @@ def run_screen(cfg, for_date, con=None):
                 store.add(wl, for_date, sym, 0, **setup)
                 hits.append((sym, setup))
     asof = max(df["date"].iloc[-1] for df in data.values()) if data else "n/a"
-    by = {}
+    by: dict[str, list[str]] = {}
     for s, x in hits:
         by.setdefault(x["screener"], []).append(
             f"{s}  E {x['entry']}  SL {x['stop']}  T {x['target']}"
@@ -179,7 +191,7 @@ def parse_indices(text: str) -> pd.DataFrame:
     return out
 
 
-def sync_indices(con=None, sleep=1.0):
+def sync_indices(con: sqlite3.Connection | None = None, sleep: float = 1.0) -> int:
     """Fetch the index file for every stored equity session that has no index rows yet."""
     con = con or connect()
     con.execute(
@@ -208,7 +220,7 @@ def sync_indices(con=None, sleep=1.0):
     return len(todo)
 
 
-def load_index(con=None, name="Nifty 50") -> pd.DataFrame:
+def load_index(con: sqlite3.Connection | None = None, name: str = "Nifty 50") -> pd.DataFrame:
     con = con or connect()
     return pd.read_sql("select * from idx where name = ? order by date", con, params=(name,))
 
@@ -219,7 +231,7 @@ SECTOR_LISTS = (
 )  # ~1,000 stocks with NSE industry
 
 
-def sync_sectors(con=None) -> dict:
+def sync_sectors(con: sqlite3.Connection | None = None) -> dict[str, str]:
     """{symbol: NSE industry} from NSE index constituent files; cached in table `sector`."""
     con = con or connect()
     con.execute("create table if not exists sector(symbol text primary key, industry text)")

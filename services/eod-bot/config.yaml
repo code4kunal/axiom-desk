@@ -26,10 +26,12 @@ history_days: 500  # tight_flag needs ~270 sessions: 126 base + 60 breakout wind
 
 screeners:
   # Our core setup: >=6-month base -> volume breakout -> move -> tightening flag, volume dry-up.
+  # Loser filters (backtest 2023-26, both halves): dead signal-day volume, >3 ATR above 50-SMA, flag volume
+  # < 0.3x the move. Chosen after seeing all 4 years -> paper-trade before trusting.
   - name: tight_flag
     side: long
     params: {base_min: 126, move_min: 0.20, flag_max_depth: 0.25, tight_max: 0.10}
-    when: "flag_ok and flag_above_poc and sl_pct <= 2 * adr_20 and turnover_20 >= 1e8"  # stop scales with volatility
+    when: "flag_ok and flag_above_poc and sl_pct <= 2 * adr_20 and turnover_20 >= 1e8 and rvol >= 0.25 and atr_ext_50 <= 3 and flag_vol_ratio >= 0.3"  # stop scales with volatility
     entry: "flag_pivot * 1.001"
     stop: "flag_stop"
     target: "entry + 3 * (entry - stop)"
@@ -40,7 +42,7 @@ screeners:
   - name: bottom_flag
     side: long
     pattern: bottom_flag
-    when: "bottom_ok and turnover_20 >= 1e8 and sl_pct <= 2 * adr_20"
+    when: "bottom_ok and turnover_20 >= 1e8 and sl_pct <= 2 * adr_20 and rvol >= 0.25 and atr_ext_50 <= 3 and flag_vol_ratio >= 0.3"
     entry: "flag_pivot * 1.001"
     stop: "flag_stop"
     target: "entry + 3 * (entry - stop)"
@@ -59,7 +61,7 @@ screeners:
   - name: qm_breakout
     side: long
     params: {base_min: 20, base_max_depth: 1.0, move_min: 0.30, flag_min: 4, flag_max: 40, flag_max_depth: 0.25}
-    when: "flag_ok and adr_20 >= 0.04 and turnover_20 >= 1e8 and sl_pct <= adr_20"
+    when: "flag_ok and adr_20 >= 0.04 and turnover_20 >= 1e8 and sl_pct <= adr_20 and rvol >= 0.25 and atr_ext_50 <= 3 and flag_vol_ratio >= 0.3"
     entry: "flag_pivot * 1.001"
     stop: "flag_stop"
     target: "entry + 3 * (entry - stop)"

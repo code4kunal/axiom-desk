@@ -4,6 +4,8 @@ import json
 import os
 import sys
 import urllib.request
+from collections.abc import Mapping
+from typing import Any
 
 
 def send(text: str) -> None:
@@ -27,7 +29,7 @@ def send(text: str) -> None:
         print(f"telegram send failed: {type(e).__name__}", file=sys.stderr)
 
 
-def alert(event, r, price):
+def alert(event: str, r: Mapping[str, Any], price: float) -> None:
     send(
         f"{event} {r['symbol']} @ {price}  "
         f"({r['screener']}, E {r['entry']} SL {r['stop']} T {r['target']})"

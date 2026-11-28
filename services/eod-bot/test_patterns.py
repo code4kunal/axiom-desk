@@ -1,3 +1,5 @@
+from typing import Any
+
 import core
 import numpy as np
 import pandas as pd
@@ -5,7 +7,7 @@ import patterns
 import pytest
 
 
-def bar(c, rng, vol, o=None):
+def bar(c: float, rng: float, vol: float, o: float | None = None) -> dict[str, float]:
     return {
         "open": c if o is None else o,
         "high": c + rng,
@@ -16,15 +18,15 @@ def bar(c, rng, vol, o=None):
 
 
 def build(
-    base_n=140,
-    bo_vol=3000,
-    flag_wide=(132, 128, 130, 127, 129, 126),
-    flag_tight=(128, 128.5, 128, 128.4, 128.2, 128.3),
-    wide_rng=2.5,
-    tight_rng=0.6,
-    wide_vol=900,
-    tight_vol=400,
-):
+    base_n: int = 140,
+    bo_vol: float = 3000,
+    flag_wide: tuple[float, ...] = (132, 128, 130, 127, 129, 126),
+    flag_tight: tuple[float, ...] = (128, 128.5, 128, 128.4, 128.2, 128.3),
+    wide_rng: float = 2.5,
+    tight_rng: float = 0.6,
+    wide_vol: float = 900,
+    tight_vol: float = 400,
+) -> pd.DataFrame:
     """Base ~93-106 for base_n bars -> breakout 110 on bo_vol -> 12-bar move to 136 -> flag."""
     rows = [bar(100 + (i % 10 - 5) * 1.0, 1.5, 1000) for i in range(base_n)]
     rows.append({"open": 105, "high": 111, "low": 104, "close": 110, "volume": bo_vol})
@@ -63,7 +65,7 @@ def test_textbook_flag_detected():
         ),
     ],
 )
-def test_flag_rejected(kwargs, why):
+def test_flag_rejected(kwargs: dict[str, Any], why: str):
     assert patterns.tight_flag(build(**kwargs))["flag_ok"] is False, why
 
 
@@ -93,6 +95,7 @@ def test_screen_one_uses_flag_levels():
         "target": "entry + 3 * (entry - stop)",
     }
     s = core.screen_one(build(), sc)
+    assert s is not None
     assert (
         s["entry"] == 129.25
         and s["stop"] == 127.4
@@ -107,9 +110,11 @@ def test_flag_volume_ratio_condition_isolated():
     assert patterns.tight_flag(df, dryup_max=0.2)["flag_ok"] is False  # only this threshold changed
 
 
-def bottoming(fall=True, thrust_vol=5000, flag_low=132.0, n_flag=12):
+def bottoming(
+    fall: bool = True, thrust_vol: int = 5000, flag_low: float = 132.0, n_flag: int = 12
+) -> pd.DataFrame:
     """~200 sessions falling 200 -> 100, 6-session thrust to 140, then a tight flag."""
-    closes = list(np.linspace(200, 100, 200)) if fall else [100.0] * 200
+    closes: list[float] = list(np.linspace(200, 100, 200)) if fall else [100.0] * 200
     vols = [1000] * 200
     closes += [105, 112, 120, 128, 135, 140]
     vols += [thrust_vol] * 6
@@ -135,7 +140,7 @@ def test_bottom_flag_detected():
     [{"fall": False}, {"thrust_vol": 1500}, {"flag_low": 105.0}, {"n_flag": 1}],
     ids=["no-prior-fall", "no-volume", "deep-flag", "no-flag-yet"],
 )
-def test_bottom_flag_rejects(kw):
+def test_bottom_flag_rejects(kw: dict[str, Any]):
     assert not patterns.bottom_flag(bottoming(**kw))["bottom_ok"]
 
 
@@ -154,7 +159,7 @@ def test_namespace_uses_screener_pattern():
         {"flag_max_depth": 0.01},
     ],
 )
-def test_each_bottom_threshold_is_enforced(param):
+def test_each_bottom_threshold_is_enforced(param: patterns.BottomParams):
     """Textbook case passes at defaults; tightening any one threshold alone must reject it."""
     assert patterns.bottom_flag(bottoming())["bottom_ok"]
     assert not patterns.bottom_flag(bottoming(), **param)["bottom_ok"]

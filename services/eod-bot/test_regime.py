@@ -7,7 +7,7 @@ import regime
 DATES = pd.bdate_range("2026-01-01", periods=120).date.astype(str)
 
 
-def index(trend=1.0, n=120, vol=1000.0):
+def index(trend: float = 1.0, n: int = 120, vol: float = 1000.0) -> pd.DataFrame:
     c = 100 * np.cumprod(np.full(n, trend))
     return pd.DataFrame(
         {
@@ -21,16 +21,16 @@ def index(trend=1.0, n=120, vol=1000.0):
     )
 
 
-def stocks(drift, n=120, k=10):
+def stocks(drift: float | list[float], n: int = 120, k: int = 10) -> pd.DataFrame:
     """k stocks; drift is daily multiplier (or list per stock)."""
-    drift = drift if isinstance(drift, list) else [drift] * k
+    drifts: list[float] = drift if isinstance(drift, list) else [drift] * k
     return pd.DataFrame(
-        {f"S{i}": 100 * np.cumprod(np.full(n, d)) for i, d in enumerate(drift)},
+        {f"S{i}": 100 * np.cumprod(np.full(n, d)) for i, d in enumerate(drifts)},
         index=DATES[:n],
     )
 
 
-def test_breadth_counts_4pct_days_and_ma():
+def test_breadth_counts_4pct_days_and_ma() -> None:
     close = stocks(1.0, k=4)
     close.iloc[-1] = [105, 104, 100, 95]  # two +4%, one -5%
     b = regime.breadth(close).iloc[-1]
@@ -38,16 +38,16 @@ def test_breadth_counts_4pct_days_and_ma():
     assert b["t2108"] == 50  # two of four above their 40-day mean
 
 
-def test_distribution_day_needs_drop_and_higher_volume():
+def test_distribution_day_needs_drop_and_higher_volume() -> None:
     ix = index(1.0)
     ix.loc[118:, "volume"] = [900, 1100]
-    ix.loc[119, "close"] = ix.loc[118, "close"] * 0.997  # -0.3% on higher volume
+    ix.loc[119, "close"] = ix["close"].loc[118] * 0.997  # -0.3% on higher volume
     assert regime.distribution_days(ix).iloc[-1] == 1
     ix.loc[119, "volume"] = 800  # same drop, lighter volume
     assert regime.distribution_days(ix).iloc[-1] == 0
 
 
-def test_bull_market_presses_and_bear_goes_cash():
+def test_bull_market_presses_and_bear_goes_cash() -> None:
     vix = pd.DataFrame({"close": [15.0] * 120})
     up = stocks(1.004)
     up.iloc[-3:, :3] *= [1.05, 1.0, 1.0]  # a few +4% days: positive 10-day breadth ratio
@@ -64,21 +64,21 @@ def test_bull_market_presses_and_bear_goes_cash():
 @pytest.mark.parametrize(
     "score,exp", [(6, 1.0), (5, 0.6), (4, 0.6), (3, 0.25), (2, 0.25), (1, 0.0), (0, 0.0)]
 )
-def test_exposure_ladder(score, exp):
-    assert regime._ladder(score)[0] == exp
+def test_exposure_ladder(score: int, exp: float) -> None:
+    assert regime.ladder(score)[0] == exp
 
 
-def test_sector_quadrants():
-    rows = []
+def test_sector_quadrants() -> None:
+    rows: list[pd.DataFrame] = []
     for name, d in [("Nifty 50", 1.001), ("Nifty Bank", 1.003), ("Nifty IT", 0.998)]:
         ix = index(d).assign(name=name, pe=20.0, pb=3.0)
         rows.append(ix)
     sec = regime.sectors(pd.concat(rows)).set_index("sector")
     assert sec.loc["Bank", "quadrant"] == "LEADING" and sec.loc["IT", "quadrant"] == "LAGGING"
-    assert sec.loc["Bank", "rs_1m"] > 0 > sec.loc["IT", "rs_1m"]
+    assert sec["rs_1m"].loc["Bank"] > 0 > sec["rs_1m"].loc["IT"]
 
 
-def test_parse_indices_real_header():
+def test_parse_indices_real_header() -> None:
     text = (
         "Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,"
         "Closing Index Value,"
@@ -93,10 +93,10 @@ def test_parse_indices_real_header():
     assert df[df["name"] == "India VIX"]["volume"].isna().all()
 
 
-def test_weakening_and_improving_quadrants():
+def test_weakening_and_improving_quadrants() -> None:
     """Strong 3 months then a weak month -> WEAKENING; the mirror -> IMPROVING."""
 
-    def turn(first, last):
+    def turn(first: float, last: float) -> pd.DataFrame:
         ix = index(1.0)
         c = 100 * np.cumprod([first] * 99 + [last] * 21)
         ix[["open", "high", "low", "close"]] = np.c_[c, c * 1.005, c * 0.995, c]
@@ -109,7 +109,7 @@ def test_weakening_and_improving_quadrants():
     assert sec.loc["Pharma", "quadrant"] == "IMPROVING"
 
 
-def test_tag_setups_maps_industry_to_sector_quadrant():
+def test_tag_setups_maps_industry_to_sector_quadrant() -> None:
     sec = pd.DataFrame(
         {"sector": ["Capital Goods", "Realty"], "quadrant": ["LAGGING", "IMPROVING"]}
     )

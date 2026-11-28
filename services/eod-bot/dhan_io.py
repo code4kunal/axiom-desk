@@ -14,13 +14,18 @@ import json
 import os
 import sqlite3
 import time
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, TypedDict
 
 import core
 import notify
 import pandas as pd
 import requests
 import store
+
+if TYPE_CHECKING:
+    from dhanhq import DhanContext, dhanhq
 
 ORDERS_DB = Path(__file__).with_name("dhan_orders.db")
 SCRIP_URL = (
@@ -49,10 +54,25 @@ class DhanError(RuntimeError):
     """A dhanhq call returned status != success (the SDK never raises on HTTP errors)."""
 
 
+class Instrument(TypedDict):
+    security_id: str
+    tick: float
+
+
+class PlaceResult(TypedDict):
+    mode: str
+    status: str
+    response: dict[str, Any]
+
+
+Setup = dict[str, Any]  # a watchlist row plus Dhan "sid"/"tick" (see with_ids)
+OrderKwargs = dict[str, str | int | float]
+
+
 # ---------- pure ----------
 
 
-def parse_scrip_master(df: pd.DataFrame) -> dict:
+def parse_scrip_master(df: pd.DataFrame) -> dict[str, Instrument]:
     """Dhan compact scrip master -> {NSE symbol: {"security_id": str, "tick": rupees}}.
     SEM_TICK_SIZE is in paise (RELIANCE 10.0 = Rs 0.10; inferred from the live CSV)."""
     eq = df[
@@ -62,36 +82,34 @@ def parse_scrip_master(df: pd.DataFrame) -> dict:
     ]
     eq = eq.sort_values("SEM_SERIES")  # BE < EQ: EQ written last, so it wins
     return {
-        r.SEM_TRADING_SYMBOL: {
-            "security_id": str(int(r.SEM_SMST_SECURITY_ID)),
-            "tick": float(r.SEM_TICK_SIZE) / 100 or 0.05,
-        }
-        for r in eq.itertuples()
+        sym: {"security_id": str(int(sid)), "tick": float(tick) / 100 or 0.05}
+        for sym, sid, tick in zip(
+            eq["SEM_TRADING_SYMBOL"], eq["SEM_SMST_SECURITY_ID"], eq["SEM_TICK_SIZE"], strict=True
+        )
     }
 
 
-def bars_from_response(resp: dict) -> pd.DataFrame:
+def bars_from_response(resp: Mapping[str, Any]) -> pd.DataFrame:
     """intraday_minute_data response -> bars with IST `date`, as entries.strong_start expects."""
     if resp.get("status") != "success":
         raise DhanError(resp.get("remarks"))
-    d = resp.get("data") or {}
+    d: Mapping[str, Any] = resp.get("data") or {}
     cols = ["open", "high", "low", "close", "volume"]
     df = pd.DataFrame({c: d.get(c, []) for c in cols})
-    df.insert(
-        0,
-        "date",
-        pd.to_datetime(d.get("timestamp", []), unit="s", utc=True).tz_convert("Asia/Kolkata"),
-    )
+    timestamps: list[int] = d.get("timestamp", [])
+    df.insert(0, "date", pd.to_datetime(timestamps, unit="s", utc=True).tz_convert("Asia/Kolkata"))
     return df
 
 
-def super_order_kwargs(r, security_id: str, tick: float, risk: float, trail_r: float = 1.0) -> dict:
+def super_order_kwargs(
+    r: Mapping[str, Any], security_id: str, tick: float, risk: float, trail_r: float = 1.0
+) -> OrderKwargs:
     """Super Order for a long setup: LIMIT buy at entry, target, stop, trailing jump = trail_r x
     risk/share.
     qty sized so (entry - stop) x qty <= risk rupees. Raises ValueError if not placeable."""
     if r["side"] != "long":
         raise ValueError("only long setups (CNC cannot short)")
-    per_share = r["entry"] - r["stop"]
+    per_share: float = r["entry"] - r["stop"]
     if per_share <= 0 or r["target"] <= r["entry"]:
         raise ValueError("levels must be stop < entry < target")
     qty = int(risk // per_share)
@@ -104,15 +122,15 @@ def super_order_kwargs(r, security_id: str, tick: float, risk: float, trail_r: f
         "quantity": qty,
         "order_type": LIMIT,  # never MARKET: SEBI algo rules turn API market orders into MPP
         "product_type": CNC,  # UNVERIFIED: Super Order accepting CNC (Dhan examples use INTRADAY)
-        "price": float(core._round_tick(r["entry"], tick)),
-        "targetPrice": float(core._round_tick(r["target"], tick)),
-        "stopLossPrice": float(core._round_tick(r["stop"], tick)),
-        "trailingJump": float(core._round_tick(trail_r * per_share, tick)) if trail_r else 0.0,
+        "price": float(core.round_tick(r["entry"], tick)),
+        "targetPrice": float(core.round_tick(r["target"], tick)),
+        "stopLossPrice": float(core.round_tick(r["stop"], tick)),
+        "trailingJump": float(core.round_tick(trail_r * per_share, tick)) if trail_r else 0.0,
         "tag": f"{TAG}{r['id']}",  # UNVERIFIED: correlationId length/charset limits
     }
 
 
-def entry_gate(ltp, entry: float):
+def entry_gate(ltp: float | None, entry: float) -> str | None:
     """A LIMIT buy at entry with LTP below it fills at once, before the breakout. None = ok."""
     if ltp is None:
         return "ltp unknown"
@@ -126,10 +144,11 @@ def is_live(live_flag: bool) -> bool:
     return bool(live_flag) and os.environ.get("DHAN_LIVE") == "1"
 
 
-def status_from_super(o: dict):
+def status_from_super(o: Mapping[str, Any]) -> str | None:
     """Super Order book row -> watchlist status, or None if nothing changed.
     UNVERIFIED: field names orderStatus / legDetails[].legName / legDetails[].orderStatus."""
-    legs = {leg.get("legName"): leg.get("orderStatus") for leg in o.get("legDetails") or []}
+    leg_details: list[dict[str, Any]] = o.get("legDetails") or []
+    legs = {leg.get("legName"): leg.get("orderStatus") for leg in leg_details}
     if legs.get("TARGET_LEG") == "TRADED":
         return "target"
     if legs.get("STOP_LOSS_LEG") == "TRADED":
@@ -142,7 +161,7 @@ def status_from_super(o: dict):
     return None
 
 
-def setup_id_from_tag(tag):
+def setup_id_from_tag(tag: str | None) -> int | None:
     return (
         int(tag[len(TAG) :]) if tag and tag.startswith(TAG) and tag[len(TAG) :].isdigit() else None
     )
@@ -151,14 +170,14 @@ def setup_id_from_tag(tag):
 # ---------- order log + placement ----------
 
 
-def orders_db(path=None):
+def orders_db(path: str | Path | None = None) -> sqlite3.Connection:
     con = sqlite3.connect(str(path or ORDERS_DB))
     con.row_factory = sqlite3.Row
     con.execute(ORDERS_SCHEMA)
     return con
 
 
-def already_sent(log, setup_id, mode) -> bool:
+def already_sent(log: sqlite3.Connection, setup_id: int, mode: str) -> bool:
     return (
         log.execute(
             "select 1 from orders where setup_id=? and mode=? and status!='failed'",
@@ -168,9 +187,17 @@ def already_sent(log, setup_id, mode) -> bool:
     )
 
 
-def place(log, setup_id, symbol, kwargs, live_flag=False, dh=None) -> dict:
+def place(
+    log: sqlite3.Connection,
+    setup_id: int,
+    symbol: str,
+    kwargs: Mapping[str, object],
+    live_flag: bool = False,
+    dh: Any = None,
+) -> PlaceResult:
     """Paper unless is_live(): log only, never touch the order API."""
     mode = "live" if is_live(live_flag) else "paper"
+    resp: dict[str, Any]
     if mode == "paper":
         resp, status = {"status": "paper"}, "logged"
     else:
@@ -195,7 +222,7 @@ def place(log, setup_id, symbol, kwargs, live_flag=False, dh=None) -> dict:
 # ---------- I/O ----------
 
 
-def _creds():
+def _creds() -> tuple[str, str]:
     missing = [k for k in ("DHAN_CLIENT_ID", "DHAN_ACCESS_TOKEN") if not os.environ.get(k)]
     if missing:
         raise SystemExit(f"Set {', '.join(missing)} in your shell profile")
@@ -206,7 +233,8 @@ def has_creds() -> bool:
     return all(os.environ.get(k) for k in ("DHAN_CLIENT_ID", "DHAN_ACCESS_TOKEN"))
 
 
-def client():
+def client() -> tuple["dhanhq", "DhanContext"]:
+    """(dhanhq client, DhanContext). Types: typings/dhanhq."""
     try:
         from dhanhq import DhanContext, dhanhq
     except SyntaxError as e:  # 2.2.0 uses `match`; Python 3.9 cannot even parse it
@@ -216,7 +244,7 @@ def client():
     return dhanhq(ctx), ctx
 
 
-def instruments() -> dict:
+def instruments() -> dict[str, Instrument]:
     """Public scrip master (~27 MB), parsed in memory; nothing written to disk."""
     r = requests.get(SCRIP_URL, timeout=120)
     r.raise_for_status()
@@ -231,9 +259,9 @@ def instruments() -> dict:
     return parse_scrip_master(pd.read_csv(io.BytesIO(r.content), usecols=cols, low_memory=False))
 
 
-def with_ids(insts, rows):
+def with_ids(insts: Mapping[str, Instrument], rows: Sequence[sqlite3.Row]) -> list[Setup]:
     """Attach Dhan security id + tick by symbol (store.token is the Kite token; left untouched)."""
-    out = []
+    out: list[Setup] = []
     for r in rows:
         inst = insts.get(r["symbol"])
         if inst:
@@ -244,7 +272,7 @@ def with_ids(insts, rows):
     return out
 
 
-def intraday(dh, security_id, minutes, days=20):
+def intraday(dh: Any, security_id: str, minutes: int, days: int = 20) -> pd.DataFrame:
     now = dt.datetime.now()
     resp = dh.intraday_minute_data(
         security_id,
@@ -259,17 +287,18 @@ def intraday(dh, security_id, minutes, days=20):
     return bars_from_response(resp)
 
 
-def ltps(dh, security_ids) -> dict:
+def ltps(dh: Any, security_ids: Iterable[str]) -> dict[str, float]:
     """{security_id str: ltp}. UNVERIFIED: response shape data[NSE_EQ][sid]["last_price"]
     (from Dhan's skill)."""
-    resp = dh.ticker_data({NSE_EQ: [int(s) for s in security_ids]})
+    resp: dict[str, Any] = dh.ticker_data({NSE_EQ: [int(s) for s in security_ids]})
     if resp.get("status") != "success":
         raise DhanError(resp.get("remarks"))
-    seg = (resp.get("data") or {}).get("data", resp.get("data") or {}).get(NSE_EQ, {})
+    data: dict[str, Any] = resp.get("data") or {}
+    seg: dict[Any, Any] = data.get("data", data).get(NSE_EQ, {})
     return {str(k): float(v["last_price"]) for k, v in seg.items()}
 
 
-def run_strong_start(or_minutes=5):
+def run_strong_start(or_minutes: int = 5) -> None:
     """Run after the opening-range candle closes (09:20 for 5-min, 09:30 for 15-min), before
     `watch`.
     Strong start -> move setup to opening-range levels; weak start -> mark it skipped."""
@@ -278,7 +307,7 @@ def run_strong_start(or_minutes=5):
     dh, _ = client()
     con = store.connect()
     today = dt.date.today()
-    lines = []
+    lines: list[str] = []
     for r in with_ids(instruments(), store.active(con, today.isoformat())):
         if r["side"] != "long" or r["status"] != "pending":
             continue
@@ -314,7 +343,7 @@ def run_strong_start(or_minutes=5):
     notify.send(f"Strong start {today} ({or_minutes}-min OR, Dhan)\n" + "\n".join(lines))
 
 
-def run_watch(until=dt.time(15, 31)):
+def run_watch(until: dt.time = dt.time(15, 31)) -> None:
     con = store.connect()
     today = dt.date.today().isoformat()
     rows = store.active(con, today)
@@ -324,11 +353,11 @@ def run_watch(until=dt.time(15, 31)):
     _, ctx = client()
     from dhanhq.marketfeed import MarketFeed
 
-    by_sid = {}
+    by_sid: dict[int, list[Setup]] = {}
     for r in with_ids(instruments(), rows):
         by_sid.setdefault(int(r["sid"]), []).append(r)
 
-    def on_message(_feed, msg):
+    def on_message(_feed: Any, msg: Any) -> None:
         if not msg or msg.get("type") != "Ticker Data":
             return
         price = float(msg["LTP"])
@@ -336,7 +365,7 @@ def run_watch(until=dt.time(15, 31)):
             store.set_status(con, r["id"], r["status"])
             notify.alert(event, r, price)
 
-    def on_error(_feed, err):
+    def on_error(_feed: Any, err: Any) -> None:
         print(f"feed error: {err!r}")
 
     feed = MarketFeed(
@@ -356,11 +385,19 @@ def run_watch(until=dt.time(15, 31)):
         print("Watcher stopped.")
 
 
-def strong_start_rows(con, today):
+def strong_start_rows(con: sqlite3.Connection, today: str) -> list[sqlite3.Row]:
     return [r for r in store.active(con, today) if (r["note"] or "").startswith("strong start")]
 
 
-def run_order(risk, trail_r=1.0, live=False, con=None, log=None, today=None, insts=None):
+def run_order(
+    risk: float,
+    trail_r: float = 1.0,
+    live: bool = False,
+    con: sqlite3.Connection | None = None,
+    log: sqlite3.Connection | None = None,
+    today: str | None = None,
+    insts: Mapping[str, Instrument] | None = None,
+) -> list[str]:
     """Super Orders for today's strong-start setups. Paper unless DHAN_LIVE=1 and --live."""
     con = con or store.connect()
     log = log or orders_db()
@@ -371,7 +408,7 @@ def run_order(risk, trail_r=1.0, live=False, con=None, log=None, today=None, ins
     rows = with_ids(insts or instruments(), strong_start_rows(con, today))
     dh = client()[0] if (mode == "live" or has_creds()) else None
     prices = ltps(dh, [r["sid"] for r in rows]) if dh and rows else {}
-    lines = []
+    lines: list[str] = []
     for r in rows:
         if already_sent(log, r["id"], mode):
             lines.append(f"dup {r['symbol']}: already {mode}-ordered")
@@ -399,22 +436,24 @@ def run_order(risk, trail_r=1.0, live=False, con=None, log=None, today=None, ins
     return lines
 
 
-def sync(con=None):
+def sync(con: sqlite3.Connection | None = None) -> None:
     """Super Order book -> watchlist statuses; print open positions."""
     dh, _ = client()
     con = con or store.connect()
-    resp = dh.get_super_order_list()
+    resp: dict[str, Any] = dh.get_super_order_list()
     if resp.get("status") != "success":
         raise DhanError(resp.get("remarks"))
-    for o in resp.get("data") or []:
+    orders: list[dict[str, Any]] = resp.get("data") or []
+    for o in orders:
         sid, status = setup_id_from_tag(o.get("correlationId")), status_from_super(o)
         if sid and status:
             store.set_status(con, sid, status)
             print(f"setup {sid} {o.get('tradingSymbol')}: {status}")
-    pos = dh.get_positions()
+    pos: dict[str, Any] = dh.get_positions()
     if pos.get("status") != "success":
         raise DhanError(pos.get("remarks"))
-    for p in pos.get("data") or []:
+    positions: list[dict[str, Any]] = pos.get("data") or []
+    for p in positions:
         if p.get("netQty"):
             print(
                 f"position {p.get('tradingSymbol')} {p.get('positionType')} qty {p.get('netQty')}"

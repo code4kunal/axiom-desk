@@ -1,6 +1,9 @@
 """dhan_io pure logic + paper-mode guard. No network: instruments are passed in, dh is a fake."""
 
 import json
+import sqlite3
+from pathlib import Path
+from typing import Any
 
 import dhan_io
 import pandas as pd
@@ -15,21 +18,22 @@ SETUP = {
     "stop": 1380.0,
     "target": 1460.0,
 }
-INSTS = {
+INSTS: dict[str, dhan_io.Instrument] = {
     "RELIANCE": {"security_id": "2885", "tick": 0.1},
     "TCS": {"security_id": "11536", "tick": 0.1},
 }
 
 
 class FakeDhan:
-    def __init__(self, ltp=1401.0):
-        self.placed, self.ltp = [], ltp
+    def __init__(self, ltp: float = 1401.0) -> None:
+        self.placed: list[dict[str, Any]] = []
+        self.ltp = ltp
 
-    def place_super_order(self, **kw):
+    def place_super_order(self, **kw: Any) -> dict[str, Any]:
         self.placed.append(kw)
         return {"status": "success", "data": {"orderId": "1"}}
 
-    def ticker_data(self, securities):
+    def ticker_data(self, securities: object) -> dict[str, Any]:
         return {
             "status": "success",
             "data": {"NSE_EQ": {"2885": {"last_price": self.ltp}}},
@@ -37,20 +41,23 @@ class FakeDhan:
 
 
 @pytest.fixture
-def log(tmp_path):
+def log(tmp_path: Path) -> sqlite3.Connection:
     return dhan_io.orders_db(tmp_path / "o.db")
 
 
 @pytest.fixture(autouse=True)
-def no_network(monkeypatch):
-    monkeypatch.setattr(dhan_io.notify, "send", lambda _t: None)
-    monkeypatch.setattr(dhan_io.time, "sleep", lambda _s: None)
+def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    def noop(_x: object) -> None:
+        return None
+
+    monkeypatch.setattr(dhan_io.notify, "send", noop)
+    monkeypatch.setattr(dhan_io.time, "sleep", noop)
     monkeypatch.setattr(dhan_io.requests, "get", None)  # any HTTP attempt fails loudly
     for k in ("DHAN_LIVE", "DHAN_CLIENT_ID", "DHAN_ACCESS_TOKEN"):
         monkeypatch.delenv(k, raising=False)
 
 
-def test_parse_scrip_master_nse_equity_only_tick_in_rupees():
+def test_parse_scrip_master_nse_equity_only_tick_in_rupees() -> None:
     df = pd.DataFrame(
         {
             "SEM_EXM_EXCH_ID": ["NSE", "NSE", "BSE", "NSE", "NSE", "NSE"],
@@ -82,7 +89,7 @@ def test_parse_scrip_master_nse_equity_only_tick_in_rupees():
     }
 
 
-def test_bars_from_response_ist_dates():
+def test_bars_from_response_ist_dates() -> None:
     resp = {
         "status": "success",
         "data": {
@@ -99,12 +106,12 @@ def test_bars_from_response_ist_dates():
     assert (df["date"].iloc[0].hour, df["date"].iloc[0].minute) == (9, 25)
 
 
-def test_bars_from_response_failure_raises():
+def test_bars_from_response_failure_raises() -> None:
     with pytest.raises(dhan_io.DhanError):
         dhan_io.bars_from_response({"status": "failure", "remarks": "x", "data": ""})
 
 
-def test_super_order_kwargs():
+def test_super_order_kwargs() -> None:
     kw = dhan_io.super_order_kwargs(SETUP, "2885", 0.1, risk=1000, trail_r=0.5)
     assert kw == {
         "security_id": "2885",
@@ -133,12 +140,12 @@ def test_super_order_kwargs():
         ({}, 10),
     ],
 )
-def test_super_order_kwargs_rejects(change, risk):
+def test_super_order_kwargs_rejects(change: dict[str, Any], risk: float) -> None:
     with pytest.raises(ValueError):
         dhan_io.super_order_kwargs({**SETUP, **change}, "2885", 0.1, risk=risk)
 
 
-def test_entry_gate():
+def test_entry_gate() -> None:
     assert dhan_io.entry_gate(1399.9, 1400.0)
     assert dhan_io.entry_gate(None, 1400.0) == "ltp unknown"
     assert dhan_io.entry_gate(1400.0, 1400.0) is None
@@ -154,7 +161,13 @@ def test_entry_gate():
         (True, "1", True),
     ],
 )
-def test_place_live_guard(log, monkeypatch, flag, env, live):
+def test_place_live_guard(
+    log: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    flag: bool,
+    env: str | None,
+    live: bool,
+) -> None:
     if env is not None:
         monkeypatch.setenv("DHAN_LIVE", env)
     dh = FakeDhan()
@@ -169,7 +182,7 @@ def test_place_live_guard(log, monkeypatch, flag, env, live):
     )
 
 
-def _watchlist(tmp_path):
+def _watchlist(tmp_path: Path) -> sqlite3.Connection:
     con = store.connect(tmp_path / "w.db")
     ss = "strong start gap 1.0% rvol 2.0"
     store.add(
@@ -189,7 +202,7 @@ def _watchlist(tmp_path):
     return con
 
 
-def test_run_order_paper_end_to_end_and_idempotent(tmp_path, log):
+def test_run_order_paper_end_to_end_and_idempotent(tmp_path: Path, log: sqlite3.Connection) -> None:
     con = _watchlist(tmp_path)
     lines = dhan_io.run_order(1000, live=True, con=con, log=log, today="2026-11-30", insts=INSTS)
     assert len(lines) == 1 and lines[0].startswith(
@@ -201,7 +214,9 @@ def test_run_order_paper_end_to_end_and_idempotent(tmp_path, log):
     )  # re-run does not duplicate
 
 
-def test_run_order_live_needs_breakout(tmp_path, log, monkeypatch):
+def test_run_order_live_needs_breakout(
+    tmp_path: Path, log: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("DHAN_LIVE", "1")
     con = _watchlist(tmp_path)
     for ltp, n in ((1399.0, 0), (1401.0, 1)):
@@ -211,11 +226,11 @@ def test_run_order_live_needs_breakout(tmp_path, log, monkeypatch):
         assert len(dh.placed) == n
 
 
-def _leg(name, status):
+def _leg(name: str, status: str) -> dict[str, str]:
     return {"legName": name, "orderStatus": status}
 
 
-def test_status_from_super():
+def test_status_from_super() -> None:
     assert dhan_io.status_from_super({"orderStatus": "PENDING"}) is None
     assert dhan_io.status_from_super({"orderStatus": "TRADED"}) == "triggered"
     assert dhan_io.status_from_super({"orderStatus": "REJECTED"}) == "cancelled"
@@ -239,13 +254,13 @@ def test_status_from_super():
     )
 
 
-def test_setup_id_from_tag():
+def test_setup_id_from_tag() -> None:
     assert dhan_io.setup_id_from_tag("swing147") == 147
     assert dhan_io.setup_id_from_tag("other1") is None
     assert dhan_io.setup_id_from_tag(None) is None
 
 
-def test_super_order_kwargs_rounds_to_dhan_tick():
+def test_super_order_kwargs_rounds_to_dhan_tick() -> None:
     kw = dhan_io.super_order_kwargs(
         {**SETUP, "entry": 245.24, "stop": 233.81, "target": 279.53}, "1", 0.05, risk=1000
     )

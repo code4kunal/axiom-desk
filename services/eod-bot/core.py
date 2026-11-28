@@ -1,12 +1,22 @@
 """Pure logic: indicators, rule evaluation, levels, alert state machine. No I/O."""
 
 import math
+from collections.abc import Callable, Iterable, Mapping
 from decimal import Decimal
+from typing import Any, TypedDict, cast
 
 import pandas as pd
 import patterns
 
-SAFE_FUNCS = {"min": min, "max": max, "abs": abs, "round": round}
+SAFE_FUNCS: dict[str, Callable[..., Any]] = {"min": min, "max": max, "abs": abs, "round": round}
+
+
+class Setup(TypedDict):
+    screener: str
+    side: str
+    entry: float
+    stop: float
+    target: float
 
 
 def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
@@ -45,25 +55,32 @@ def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
     return d
 
 
-def evaluate(expr: str, ns: dict):
+def evaluate(expr: str, ns: Mapping[str, Any]) -> Any:
     """Evaluate a config expression with no builtins; only indicator names + SAFE_FUNCS."""
     return eval(compile(expr, "<rule>", "eval"), {"__builtins__": {}}, {**SAFE_FUNCS, **ns})
 
 
 def _round_tick(x: float, tick: float) -> float:
-    decimals = max(0, -Decimal(str(tick)).normalize().as_tuple().exponent)  # 0.05->2, 0.00001->5
+    exponent = Decimal(str(tick)).normalize().as_tuple().exponent
+    if isinstance(exponent, str):  # NaN/inf tick: old code raised TypeError on unary minus too
+        raise TypeError(f"tick must be finite, got {tick!r}")
+    decimals = max(0, -exponent)  # 0.05->2, 0.00001->5
     return round(round(x / tick) * tick, decimals)
 
 
-def namespace(df: pd.DataFrame, screener: dict) -> dict:
+round_tick = _round_tick  # public alias so other modules need not reach into a private name
+
+
+def namespace(df: pd.DataFrame, screener: Mapping[str, Any]) -> dict[str, Any]:
     """Every name a rule can use for the latest candle: indicators + pattern metrics."""
-    row = add_indicators(df).iloc[-1].to_dict()
+    # cast: column labels are always str here; pandas-stubs types to_dict() keys as Hashable
+    row = cast(dict[str, Any], add_indicators(df).iloc[-1].to_dict())
     pattern = getattr(patterns, screener.get("pattern", "tight_flag"))
     row.update(pattern(df, **screener.get("params", {})))
     return row
 
 
-def screen_one(df: pd.DataFrame, screener: dict, tick: float = 0.05):
+def screen_one(df: pd.DataFrame, screener: Mapping[str, Any], tick: float = 0.05) -> Setup | None:
     """Return a setup dict if the latest candle matches the screener, else None."""
     if df.empty:
         return None
@@ -75,7 +92,7 @@ def screen_one(df: pd.DataFrame, screener: dict, tick: float = 0.05):
     if not matched:  # NaN comparisons are False, so short histories never match
         return None
     ns = dict(row)
-    levels = {}
+    levels: dict[str, float] = {}
     for key in ("entry", "stop", "target"):
         v = float(evaluate(screener[key], ns))
         if math.isnan(v):
@@ -85,10 +102,12 @@ def screen_one(df: pd.DataFrame, screener: dict, tick: float = 0.05):
     e, s, t = levels["entry"], levels["stop"], levels["target"]
     if (side == "long" and not s < e < t) or (side == "short" and not t < e < s):
         return None  # inconsistent levels; never alert on them
-    return {"screener": screener["name"], "side": side, **levels}
+    return Setup(screener=screener["name"], side=side, entry=e, stop=s, target=t)
 
 
-def step(status: str, side: str, entry: float, stop: float, target: float, ltp: float):
+def step(
+    status: str, side: str, entry: float, stop: float, target: float, ltp: float
+) -> tuple[str, str | None]:
     """Alert state machine. Returns (new_status, event or None).
 
     pending -> triggered (entry crossed) -> target | stopped. Terminal states emit nothing.
@@ -104,9 +123,9 @@ def step(status: str, side: str, entry: float, stop: float, target: float, ltp: 
     return status, None
 
 
-def advance(rows, price):
+def advance(rows: Iterable[dict[str, Any]], price: float) -> list[tuple[dict[str, Any], str]]:
     """Run step() for every setup row of one symbol; mutate status, return [(row, event)]."""
-    fired = []
+    fired: list[tuple[dict[str, Any], str]] = []
     for r in rows:
         new, event = step(r["status"], r["side"], r["entry"], r["stop"], r["target"], price)
         if event:
