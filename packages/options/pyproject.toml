@@ -3,7 +3,10 @@ name = "axiom-options"
 version = "0.1.0"
 description = "Axiom Desk options rules: book risk, realised vol and VRP, positioning, guards. Pure, no I/O."
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = ["axiom-quant"]
+
+[tool.uv.sources]
+axiom-quant = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

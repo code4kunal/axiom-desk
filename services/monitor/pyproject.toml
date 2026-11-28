@@ -7,6 +7,7 @@ dependencies = ["axiom-quant", "axiom-chartmath", "axiom-data", "axiom-options"]
 
 [project.scripts]
 axiom-monitor = "axiom_monitor.server:main"
+axiom-swing = "axiom_monitor.swing:main"
 
 [tool.uv.sources]
 axiom-quant = { workspace = true }

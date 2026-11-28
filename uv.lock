@@ -164,6 +164,12 @@ requires-dist = [
 name = "axiom-options"
 version = "0.1.0"
 source = { editable = "packages/options" }
+dependencies = [
+    { name = "axiom-quant" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "axiom-quant", editable = "packages/quant" }]
 
 [[package]]
 name = "axiom-quant"
