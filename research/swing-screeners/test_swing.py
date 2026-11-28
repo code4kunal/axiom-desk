@@ -478,8 +478,18 @@ def test_run_exit_wide_trail_after_twenty_percent():
     assert legs == [(9, 110.0, 1.0, "open_at_end")]  # 110 < 111 on the last bar: no next open
     cl2 = np.r_[cl, 109.0]
     legs = swing.run_exit(
-        cl2.copy(), cl2 * 0.99, cl2, 1, 100.0, 95.0, 2, hold=5, arm=0.05,
-        arm_trail=np.r_[ema, 117.0], wide=0.20, wide_trail=np.full(11, 111.0),
+        cl2.copy(),
+        cl2 * 0.99,
+        cl2,
+        1,
+        100.0,
+        95.0,
+        2,
+        hold=5,
+        arm=0.05,
+        arm_trail=np.r_[ema, 117.0],
+        wide=0.20,
+        wide_trail=np.full(11, 111.0),
     )
     assert legs == [(10, 109.0, 1.0, "trail_wide")]
     # peak +19%: never widens, EMA20 exit as before

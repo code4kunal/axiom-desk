@@ -1,0 +1,12 @@
+*.log
+.kite_token
+.pytest_cache/
+.venv/
+.venv311/
+.venv39/
+__pycache__/
+backtest_trades.csv
+dhan_orders.db
+eod.db
+fundamentals.csv
+watchlist.db

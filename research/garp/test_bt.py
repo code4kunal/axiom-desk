@@ -53,7 +53,9 @@ def test_screen_targets_equal_weight_passing_liquid_only():
 def test_ladder_routes_each_regime():
     d1, d2, d3, d4 = pd.bdate_range("2021-01-04", periods=4)
     label = pd.Series([1, 2, 3, 4], [d1, d2, d3, d4])
-    tg = bt.ladder_targets(lambda sd: {"G": 1.0}, lambda sd: {"A": 1.0}, lambda sd: {"D": 1.0}, label)
+    tg = bt.ladder_targets(
+        lambda sd: {"G": 1.0}, lambda sd: {"A": 1.0}, lambda sd: {"D": 1.0}, label
+    )
     assert tg(d1) == {"G": 1.0}
     assert tg(d2) == {"G": 0.5, "A": 0.5}
     assert tg(d3) == {"A": 1.0}

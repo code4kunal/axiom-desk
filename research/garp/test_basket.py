@@ -40,5 +40,8 @@ def test_sessions_drops_hole_and_intraday_bar():
     idx = pd.bdate_range("2026-11-16", periods=3)  # Mon..Wed
     close = pd.DataFrame({"A": [1, None, 1], "B": [1, None, 1], "C": [1, 1, 1]}, index=idx)
     ist = "Asia/Kolkata"
-    assert list(basket.sessions(close, pd.Timestamp("2026-11-18 20:00", tz=ist))) == [idx[0], idx[2]]
+    assert list(basket.sessions(close, pd.Timestamp("2026-11-18 20:00", tz=ist))) == [
+        idx[0],
+        idx[2],
+    ]
     assert list(basket.sessions(close, pd.Timestamp("2026-11-18 11:00", tz=ist))) == [idx[0]]

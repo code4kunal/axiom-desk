@@ -1,0 +1,252 @@
+"""dhan_io pure logic + paper-mode guard. No network: instruments are passed in, dh is a fake."""
+
+import json
+
+import dhan_io
+import pandas as pd
+import pytest
+import store
+
+SETUP = {
+    "id": 7,
+    "symbol": "RELIANCE",
+    "side": "long",
+    "entry": 1400.0,
+    "stop": 1380.0,
+    "target": 1460.0,
+}
+INSTS = {
+    "RELIANCE": {"security_id": "2885", "tick": 0.1},
+    "TCS": {"security_id": "11536", "tick": 0.1},
+}
+
+
+class FakeDhan:
+    def __init__(self, ltp=1401.0):
+        self.placed, self.ltp = [], ltp
+
+    def place_super_order(self, **kw):
+        self.placed.append(kw)
+        return {"status": "success", "data": {"orderId": "1"}}
+
+    def ticker_data(self, securities):
+        return {
+            "status": "success",
+            "data": {"NSE_EQ": {"2885": {"last_price": self.ltp}}},
+        }
+
+
+@pytest.fixture
+def log(tmp_path):
+    return dhan_io.orders_db(tmp_path / "o.db")
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    monkeypatch.setattr(dhan_io.notify, "send", lambda _t: None)
+    monkeypatch.setattr(dhan_io.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(dhan_io.requests, "get", None)  # any HTTP attempt fails loudly
+    for k in ("DHAN_LIVE", "DHAN_CLIENT_ID", "DHAN_ACCESS_TOKEN"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def test_parse_scrip_master_nse_equity_only_tick_in_rupees():
+    df = pd.DataFrame(
+        {
+            "SEM_EXM_EXCH_ID": ["NSE", "NSE", "BSE", "NSE", "NSE", "NSE"],
+            "SEM_INSTRUMENT_NAME": [
+                "EQUITY",
+                "EQUITY",
+                "EQUITY",
+                "OPTSTK",
+                "EQUITY",
+                "EQUITY",
+            ],
+            "SEM_SERIES": ["EQ", "SG", "A", "EQ", "BE", "EQ"],
+            "SEM_TRADING_SYMBOL": [
+                "RELIANCE",
+                "GSEC",
+                "RELIANCE",
+                "RELIANCE",
+                "XYZ",
+                "XYZ",
+            ],
+            "SEM_SMST_SECURITY_ID": [2885, 1, 500325, 99, 111, 222],
+            "SEM_TICK_SIZE": [10.0, 1.0, 5.0, 5.0, 1.0, 5.0],
+        }
+    )
+    m = dhan_io.parse_scrip_master(df)
+    assert m == {
+        "RELIANCE": {"security_id": "2885", "tick": 0.1},
+        "XYZ": {"security_id": "222", "tick": 0.05},
+    }
+
+
+def test_bars_from_response_ist_dates():
+    resp = {
+        "status": "success",
+        "data": {
+            "open": [1],
+            "high": [2],
+            "low": [0.5],
+            "close": [1.5],
+            "volume": [10],
+            "timestamp": [1764302100],
+        },
+    }  # 2025-11-28 03:55 UTC = 09:25 IST
+    df = dhan_io.bars_from_response(resp)
+    assert list(df.columns) == ["date", "open", "high", "low", "close", "volume"]
+    assert (df["date"].iloc[0].hour, df["date"].iloc[0].minute) == (9, 25)
+
+
+def test_bars_from_response_failure_raises():
+    with pytest.raises(dhan_io.DhanError):
+        dhan_io.bars_from_response({"status": "failure", "remarks": "x", "data": ""})
+
+
+def test_super_order_kwargs():
+    kw = dhan_io.super_order_kwargs(SETUP, "2885", 0.1, risk=1000, trail_r=0.5)
+    assert kw == {
+        "security_id": "2885",
+        "exchange_segment": "NSE_EQ",
+        "transaction_type": "BUY",
+        "quantity": 50,
+        "order_type": "LIMIT",
+        "product_type": "CNC",
+        "price": 1400.0,
+        "targetPrice": 1460.0,
+        "stopLossPrice": 1380.0,
+        "trailingJump": 10.0,
+        "tag": "swing7",
+    }
+    assert (
+        dhan_io.super_order_kwargs(SETUP, "2885", 0.1, risk=1000, trail_r=0)["trailingJump"] == 0.0
+    )
+
+
+@pytest.mark.parametrize(
+    "change, risk",
+    [
+        ({"side": "short"}, 1000),
+        ({"stop": 1400.0}, 1000),
+        ({"target": 1390.0}, 1000),
+        ({}, 10),
+    ],
+)
+def test_super_order_kwargs_rejects(change, risk):
+    with pytest.raises(ValueError):
+        dhan_io.super_order_kwargs({**SETUP, **change}, "2885", 0.1, risk=risk)
+
+
+def test_entry_gate():
+    assert dhan_io.entry_gate(1399.9, 1400.0)
+    assert dhan_io.entry_gate(None, 1400.0) == "ltp unknown"
+    assert dhan_io.entry_gate(1400.0, 1400.0) is None
+
+
+@pytest.mark.parametrize(
+    "flag, env, live",
+    [
+        (False, None, False),
+        (True, None, False),
+        (False, "1", False),
+        (True, "0", False),
+        (True, "1", True),
+    ],
+)
+def test_place_live_guard(log, monkeypatch, flag, env, live):
+    if env is not None:
+        monkeypatch.setenv("DHAN_LIVE", env)
+    dh = FakeDhan()
+    res = dhan_io.place(log, 7, "RELIANCE", {"price": 1.0}, live_flag=flag, dh=dh)
+    assert bool(dh.placed) is live
+    assert res["mode"] == ("live" if live else "paper")
+    row = log.execute("select mode, status, payload from orders").fetchone()
+    assert (row["mode"], row["status"], json.loads(row["payload"])) == (
+        res["mode"],
+        res["status"],
+        {"price": 1.0},
+    )
+
+
+def _watchlist(tmp_path):
+    con = store.connect(tmp_path / "w.db")
+    ss = "strong start gap 1.0% rvol 2.0"
+    store.add(
+        con,
+        "2026-11-30",
+        "RELIANCE",
+        0,
+        "tight_flag",
+        "long",
+        1400.0,
+        1380.0,
+        1460.0,
+        ss,
+    )
+    store.add(con, "2026-11-30", "NOMATCH", 0, "tight_flag", "long", 100.0, 95.0, 110.0, ss)
+    store.add(con, "2026-11-30", "TCS", 0, "tight_flag", "long", 3000.0, 2950.0, 3100.0, None)
+    return con
+
+
+def test_run_order_paper_end_to_end_and_idempotent(tmp_path, log):
+    con = _watchlist(tmp_path)
+    lines = dhan_io.run_order(1000, live=True, con=con, log=log, today="2026-11-30", insts=INSTS)
+    assert len(lines) == 1 and lines[0].startswith(
+        "PAPER logged RELIANCE x50"
+    )  # TCS: no strong start
+    dhan_io.run_order(1000, con=con, log=log, today="2026-11-30", insts=INSTS)
+    assert (
+        log.execute("select count(*) from orders").fetchone()[0] == 1
+    )  # re-run does not duplicate
+
+
+def test_run_order_live_needs_breakout(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("DHAN_LIVE", "1")
+    con = _watchlist(tmp_path)
+    for ltp, n in ((1399.0, 0), (1401.0, 1)):
+        dh = FakeDhan(ltp)
+        monkeypatch.setattr(dhan_io, "client", lambda dh=dh: (dh, None))
+        dhan_io.run_order(1000, live=True, con=con, log=log, today="2026-11-30", insts=INSTS)
+        assert len(dh.placed) == n
+
+
+def _leg(name, status):
+    return {"legName": name, "orderStatus": status}
+
+
+def test_status_from_super():
+    assert dhan_io.status_from_super({"orderStatus": "PENDING"}) is None
+    assert dhan_io.status_from_super({"orderStatus": "TRADED"}) == "triggered"
+    assert dhan_io.status_from_super({"orderStatus": "REJECTED"}) == "cancelled"
+    assert (
+        dhan_io.status_from_super(
+            {"orderStatus": "TRADED", "legDetails": [_leg("TARGET_LEG", "TRADED")]}
+        )
+        == "target"
+    )
+    assert (
+        dhan_io.status_from_super(
+            {
+                "orderStatus": "TRADED",
+                "legDetails": [
+                    _leg("STOP_LOSS_LEG", "TRADED"),
+                    _leg("TARGET_LEG", "CANCELLED"),
+                ],
+            }
+        )
+        == "stopped"
+    )
+
+
+def test_setup_id_from_tag():
+    assert dhan_io.setup_id_from_tag("swing147") == 147
+    assert dhan_io.setup_id_from_tag("other1") is None
+    assert dhan_io.setup_id_from_tag(None) is None
+
+
+def test_super_order_kwargs_rounds_to_dhan_tick():
+    kw = dhan_io.super_order_kwargs(
+        {**SETUP, "entry": 245.24, "stop": 233.81, "target": 279.53}, "1", 0.05, risk=1000
+    )
+    assert (kw["price"], kw["stopLossPrice"], kw["targetPrice"]) == (245.25, 233.8, 279.55)

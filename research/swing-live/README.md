@@ -31,13 +31,13 @@ are the backtested exits. State lives in `state/` (`ledger.csv` open and pending
 
 ## Setup: one n8n for this and the options monitor
 
-One n8n on the host runs both workflows: this one and `services/monitor/n8n-workflow.json` (axiom-monitor, branch
-`claude/nifty-options-futures-wizard-8e56a8`). Both services bind 127.0.0.1, read the same Dhan variables and accept the
+One n8n on the host runs both workflows: this one and `services/monitor/n8n-workflow.json` (axiom-monitor, same
+repo). Both services bind 127.0.0.1, read the same Dhan variables and accept the
 same `X-Monitor-Key`, so n8n needs one Header Auth credential and one Telegram credential.
 
 | Service | Address | Start |
 |---|---|---|
-| axiom-monitor (options, every minute 09:15-15:30) | 127.0.0.1:8787 | `uv run axiom-monitor` (repo root of that branch) |
+| axiom-monitor (options, every minute 09:15-15:30) | 127.0.0.1:8787 | `uv run axiom-monitor` (repo root) |
 | swing-live (this folder, 4 jobs a day) | 127.0.0.1:8788 | `python serve.py` (this folder) |
 | n8n | localhost:5678 | `npx n8n` |
 
