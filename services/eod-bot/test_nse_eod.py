@@ -137,3 +137,10 @@ def test_parse_old_format_matches_new_columns() -> None:
     assert sorted(df["symbol"]) == ["ABC", "RELIANCE"]
     r = df[df["symbol"] == "RELIANCE"].iloc[0]
     assert (r["date"], r["close"], r["volume"]) == ("2023-12-29", 2584.95, 4500000)
+
+
+def test_a_real_crash_is_kept_and_a_bonus_ratio_is_not() -> None:
+    crash = pd.DataFrame({"open": [100.0, 55.0], "close": [100.0, 54.0]})  # -45% on news
+    bonus = pd.DataFrame({"open": [100.0, 66.9], "close": [100.0, 67.0]})  # 1:2 bonus, 2/3
+    assert not nse_eod.split_like(crash)
+    assert nse_eod.split_like(bonus)

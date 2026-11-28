@@ -139,7 +139,9 @@ def main(argv: list[str] | None = None) -> None:
         import paper
 
         today = dt.date.today().isoformat()
-        notify.send(paper.report(paper.run(nse_eod.connect(), store.connect(), today), today))
+        eod, wl = nse_eod.connect(), store.connect()
+        notify.send(paper.report(paper.run(eod, wl, today), today))
+        notify.send(paper.rotation_report(*paper.rotation_run(eod, wl)))
         if not after_screen:
             return
         args.cmd = "regime"

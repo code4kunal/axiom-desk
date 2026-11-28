@@ -6,7 +6,16 @@
 .venv39/
 __pycache__/
 backtest_trades.csv
+regime_matrix_obs.csv
 dhan_orders.db
 eod.db
 fundamentals.csv
 watchlist.db
+intraday_*.db
+intraday_trades.csv
+market.duckdb
+market.duckdb.wal
+parquet/
+playbook.json
+backtest_signals.csv
+ui/

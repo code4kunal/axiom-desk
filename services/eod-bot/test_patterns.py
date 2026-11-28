@@ -163,3 +163,19 @@ def test_each_bottom_threshold_is_enforced(param: patterns.BottomParams):
     """Textbook case passes at defaults; tightening any one threshold alone must reject it."""
     assert patterns.bottom_flag(bottoming())["bottom_ok"]
     assert not patterns.bottom_flag(bottoming(), **param)["bottom_ok"]
+
+
+def leader(n_up: int = 160, flag: int = 8) -> pd.DataFrame:
+    """Long steady uptrend (no fresh base breakout near the peak), then a tight low-volume flag."""
+    up = [100 * 1.004**i for i in range(n_up)]
+    fl = [up[-1] * (0.96 + (0.03 if i % 2 else 0) * (1 - i / flag)) for i in range(flag)]  # narrows
+    c = np.array(up + fl)
+    v = np.array([1000.0] * n_up + [400.0] * flag)
+    return pd.DataFrame({"open": c, "high": c * 1.005, "low": c * 0.995, "close": c, "volume": v})
+
+
+def test_continuation_flag_found_where_base_breakout_flag_is_not():
+    df = leader()
+    assert not patterns.tight_flag(df)["flag_ok"]  # breakout from the 6-month base is long gone
+    m = patterns.tight_flag(df, continuation=True)
+    assert m["flag_ok"] and m["move_pct"] >= 0.20 and m["flag_pivot"] > m["flag_stop"]

@@ -39,6 +39,14 @@ screeners:
   # Bottoming reversal: >=30% fall in a downtrend -> 30%+ thrust in <=7 sessions on 3x volume -> tight flag.
   # Names: bottom_ok fall_pct thrust_pct thrust_bars thrust_vol_x flag_len flag_depth give_back tight_5
   #   flag_vol_ratio flag_pivot flag_stop sl_pct
+  - name: leader_flag  # continuation flag in an uptrending leader; same thresholds as tight_flag
+    side: long
+    params: {continuation: true, move_min: 0.20, flag_max_depth: 0.25, tight_max: 0.10}
+    when: "flag_ok and close > sma_50 > sma_200 and sl_pct <= 2 * adr_20 and turnover_20 >= 1e8 and atr_ext_50 <= 3"
+    entry: "flag_pivot * 1.001"
+    stop: "flag_stop"
+    target: "entry + 3 * (entry - stop)"
+
   - name: bottom_flag
     side: long
     pattern: bottom_flag
@@ -70,6 +78,14 @@ screeners:
   - name: qm_episodic_pivot
     side: long
     when: "gap >= 0.10 and rvol >= 2.5 and close > prev_high and turnover_20 >= 1e8"
+    entry: "high * 1.001"
+    stop: "low"
+    target: "entry + 3 * (entry - stop)"
+
+  # Wider EP, pre-registered 2026-11-28 before testing: gap >= 6% on >= 2x volume (only setup positive every year at 10%/2.5x).
+  - name: qm_ep_wide
+    side: long
+    when: "gap >= 0.06 and rvol >= 2.0 and close > prev_high and turnover_20 >= 1e8"
     entry: "high * 1.001"
     stop: "low"
     target: "entry + 3 * (entry - stop)"

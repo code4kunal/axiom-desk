@@ -6,10 +6,13 @@ requires-python = ">=3.12,<3.13"
 # one env with the repo: pandas/yfinance match research/, websockets follows the repo (17.4; bot was built on 15.0.1)
 dependencies = [
   "dhanhq==2.2.0",
+  "duckdb==2.0.1",
+  "fastapi==0.162.5",
   "kiteconnect==5.2.2",
   "pandas==3.1.1",
   "pyyaml==6.0.3",
   "requests==2.32.5",
+  "uvicorn==0.54.0",
   "websocket-client==1.9.0",
   "yfinance==1.8.0",
 ]

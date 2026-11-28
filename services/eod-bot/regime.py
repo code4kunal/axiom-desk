@@ -151,7 +151,7 @@ def run() -> tuple[dict[str, Any], pd.DataFrame, dict[str, str]]:
     nse_eod.sync_indices(con)
     data = nse_eod.load(con)
     close = pd.DataFrame({s: g.set_index("date")["close"] for s, g in data.items()}).sort_index()
-    idx = pd.read_sql("select * from idx order by date", con)
+    idx = con.execute("select * from idx order by date").df()
     a = assess(nse_eod.load_index(con), breadth(close), nse_eod.load_index(con, "India VIX"))
     return a, sectors(idx), nse_eod.sync_sectors(con)
 

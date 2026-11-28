@@ -52,6 +52,7 @@ class FlagConfig(TypedDict):
     flag_max_depth: float
     tight_max: float
     dryup_max: float
+    continuation: bool
 
 
 class FlagParams(TypedDict, total=False):
@@ -65,6 +66,7 @@ class FlagParams(TypedDict, total=False):
     flag_max_depth: float
     tight_max: float
     dryup_max: float
+    continuation: bool
 
 
 DEFAULTS: FlagConfig = {
@@ -78,6 +80,9 @@ DEFAULTS: FlagConfig = {
     "flag_max_depth": 0.25,  # peak to flag low
     "tight_max": 0.10,  # last-5-session range
     "dryup_max": 0.70,  # flag avg volume vs breakout-leg avg volume
+    # True: any flag after a run-up (leg starts at the lowest low in breakout_lookback bars
+    # before the peak), no fresh base breakout needed -- continuation flags in leaders
+    "continuation": False,
 }
 
 
@@ -119,15 +124,22 @@ def tight_flag(df: pd.DataFrame, **params: Unpack[FlagParams]) -> Metrics:
     avg_vol50 = df["volume"].shift(1).rolling(50).mean().to_numpy()
     with np.errstate(invalid="ignore", divide="ignore"):
         is_bo = (c > base_hi) & (base_hi / base_lo - 1 <= p["base_max_depth"])
-    cands = [
-        b
-        for b in range(max(peak - p["breakout_lookback"], 1), peak + 1)
-        if is_bo[b] and not is_bo[b - 1]
-    ]
-    if not cands:
-        return dict(EMPTY)
-    b = cands[0]  # earliest cross = the base breakout; later re-crosses are mid-move
-    pivot = base_hi[b]
+    if p["continuation"]:
+        b0 = max(peak - p["breakout_lookback"], 0)
+        b = b0 + int(np.argmin(lo[b0 : peak + 1]))  # swing low that started the leg
+        pivot = lo[b]
+        if b >= peak:
+            return dict(EMPTY)
+    else:
+        cands = [
+            b
+            for b in range(max(peak - p["breakout_lookback"], 1), peak + 1)
+            if is_bo[b] and not is_bo[b - 1]
+        ]
+        if not cands:
+            return dict(EMPTY)
+        b = cands[0]  # earliest cross = the base breakout; later re-crosses are mid-move
+        pivot = base_hi[b]
 
     fh, fl, fv = h[peak + 1 :], lo[peak + 1 :], v[peak + 1 :]
     half = max(len(fh) // 2, 1)
@@ -156,7 +168,7 @@ def tight_flag(df: pd.DataFrame, **params: Unpack[FlagParams]) -> Metrics:
         "flag_above_poc": bool(fl.min() > poc),
     }
     m["flag_ok"] = bool(
-        m["breakout_vol_x"] >= p["breakout_vol_x"]
+        (p["continuation"] or m["breakout_vol_x"] >= p["breakout_vol_x"])
         and m["move_pct"] >= p["move_min"]
         and m["flag_depth"] <= p["flag_max_depth"]
         and m["tight_5"] <= p["tight_max"]

@@ -1,0 +1,225 @@
+@import "tailwindcss";
+
+/* Tokens copied from apps/desk/src/app/globals.css (DESIGN.md §1-3) plus the chart roles of DESIGN.md §8.2.
+   Tailwind's default palette, radii, shadows and blur are removed. static: charts read these through var() from JS. */
+@theme static {
+  --color-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --blur-*: initial;
+
+  --color-ground: #ffffff;
+  --color-raised: #f2f4f7;
+  --color-hairline: #d7dce2;
+  --color-ink: #0e1319;
+  --color-ink-dim: #4e5966;
+  --color-ink-faint: #7b8692;
+  --color-brass: #0e1319;
+  --color-brass-mark: #0e1319;
+  --color-brass-line: #0e1319;
+  --color-on-brass: #ffffff;
+  --color-monsoon: #107a3a;
+  --color-monsoon-mark: #1e9a4a;
+  --color-geru: #bf3d12;
+  --color-geru-mark: #e0501c;
+  --color-gold: #956208;
+  --color-gold-mark: #b97d0c;
+  --color-cash: #636e7a;
+  --color-cash-mark: #808d9b;
+
+  /* Chart roles (§8.2): base = text (4.5:1), -mark = lines, bodies, outlines (3:1). */
+  --color-c-up: #107a3a;
+  --color-c-up-mark: #1e9a4a;
+  --color-c-down: #bf3d12;
+  --color-c-down-mark: #e0501c;
+  --color-c-magnet: #956208;
+  --color-c-magnet-mark: #b97d0c;
+  --color-c-band: #636e7a;
+  --color-c-band-mark: #808d9b;
+  --color-heat-1: #fbf1d9;
+  --color-heat-2: #f0d58e;
+  --color-heat-3: #d9a73a;
+  --color-heat-4: #b0740f;
+  --color-heat-5: #7a4708;
+  --color-heat-6: #3f2304;
+
+  --font-display: var(--ff-display), serif;
+  --font-body: var(--ff-body), sans-serif;
+  --font-mono: var(--ff-mono), monospace;
+
+  --radius-1: 2px;
+  --radius-2: 4px;
+
+  --text-section-head: clamp(32px, 23.71px + 2.21vw, 52px);
+  --text-section-head--line-height: 1.03;
+  --text-section-head--letter-spacing: -0.02em;
+  --text-regime: clamp(22px, 3vw, 34px);
+  --text-regime--line-height: 1;
+  --text-regime--letter-spacing: -0.01em;
+  --text-body: clamp(18px, 17.17px + 0.221vw, 20px);
+  --text-body--line-height: 1.55;
+  --text-ui: 17px;
+  --text-ui--line-height: 1.2;
+  --text-small: 15px;
+  --text-small--line-height: 1.5;
+  --text-caption: 13px;
+  --text-caption--line-height: 1.4;
+  --text-label: 12px;
+  --text-label--line-height: 1;
+  --text-label--letter-spacing: 0.1em;
+
+  --ease-reveal: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+:root {
+  color-scheme: light;
+  /* DESIGN.md names. */
+  --hairline: var(--color-hairline);
+  --brass-line: var(--color-brass-line);
+  --c-up: var(--color-c-up);
+  --c-down: var(--color-c-down);
+  --c-magnet: var(--color-c-magnet);
+  --c-band: var(--color-c-band);
+}
+
+/* shortcut: no prefers-color-scheme media block; the head script always sets data-theme and the app needs JS anyway. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-ground: #0e1114;
+  --color-raised: #171b20;
+  --color-hairline: #2b313a;
+  --color-ink: #f1f3f5;
+  --color-ink-dim: #a7afb9;
+  --color-ink-faint: #6e7884;
+  --color-brass: #f1f3f5;
+  --color-brass-mark: #f1f3f5;
+  --color-brass-line: #f1f3f5;
+  --color-on-brass: #0e1114;
+  --color-monsoon: #49c27a;
+  --color-monsoon-mark: #49c27a;
+  --color-geru: #f5805a;
+  --color-geru-mark: #f5805a;
+  --color-gold: #e3ac3c;
+  --color-gold-mark: #e3ac3c;
+  --color-cash: #98a2ae;
+  --color-cash-mark: #98a2ae;
+  --color-c-up: #49c27a;
+  --color-c-up-mark: #49c27a;
+  --color-c-down: #f5805a;
+  --color-c-down-mark: #f5805a;
+  --color-c-magnet: #e3ac3c;
+  --color-c-magnet-mark: #e3ac3c;
+  --color-c-band: #98a2ae;
+  --color-c-band-mark: #98a2ae;
+  --color-heat-1: #2a2210;
+  --color-heat-2: #4e3a12;
+  --color-heat-3: #80601a;
+  --color-heat-4: #b88a28;
+  --color-heat-5: #e3b84c;
+  --color-heat-6: #fbe7a6;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    caret-color: var(--color-brass);
+    accent-color: var(--color-brass-mark);
+    scrollbar-color: var(--color-ink-faint) var(--color-ground);
+    font-variant-numeric: tabular-nums;
+  }
+  body {
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    font-size: var(--text-small);
+    line-height: var(--text-small--line-height);
+    overflow-x: hidden;
+  }
+  ::selection {
+    background: var(--color-brass-mark);
+    color: var(--color-on-brass);
+  }
+  :focus-visible {
+    outline: 2px solid var(--brass-line);
+    outline-offset: 2px;
+  }
+  button,
+  select,
+  a {
+    cursor: pointer;
+  }
+  /* 32px controls on a fine pointer (DESIGN §8.4); coarse pointers get 44px. */
+  @media (pointer: coarse) {
+    button,
+    select,
+    input,
+    [data-tap] {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    *,
+    *::before {
+      transition-property: color, background-color, border-color;
+      transition-duration: 160ms;
+      transition-timing-function: linear;
+    }
+  }
+}
+
+@utility frame {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 1280px;
+  padding-inline: 16px;
+  @media (width >= 48rem) {
+    padding-inline: 32px;
+  }
+  @media (width >= 64rem) {
+    padding-inline: 48px;
+  }
+}
+
+/* Outline stamp (DESIGN §4): never filled, always carries its word. */
+@utility stamp {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  padding: 3px 6px 2px;
+  border: 1.5px solid currentColor;
+  border-radius: var(--radius-1);
+}
+
+@utility label {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 1.3;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+@utility num {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@utility link {
+  color: var(--color-brass);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  &:hover {
+    text-decoration-color: var(--color-ink-faint);
+  }
+}
