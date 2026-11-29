@@ -33,6 +33,7 @@ FILES = {
 }
 UI = HERE / "ui"
 WATCHLIST = HERE / "watchlist.db"
+FUNDAMENTALS = HERE / "fundamentals.csv"  # fundamentals.py's value check, a dated snapshot
 _cache: dict[str, tuple[float, pd.DataFrame]] = {}
 
 app = FastAPI(title="swing journal", docs_url="/api/docs")
@@ -330,7 +331,7 @@ def now() -> dt.datetime:
 
 
 LEVELS = ["rank", "symbol", "screener", "side", "entry", "stop", "target", "status", "note"]
-RS_COLS = ["rs", "rs_5", "rs_21", "rs_rank", "confluence", "ep", "also", "reason"]
+RS_COLS = ["rs", "rs_5", "rs_21", "rs_rank", "confluence", "ep", "also", "reason", "value"]
 
 
 @app.get("/api/top10")
@@ -339,6 +340,10 @@ def top10_list() -> dict[str, Any]:
     it was screened on, and a TradingView watchlist string for the same symbols."""
     b = top10.latest_batch(WATCHLIST)
     out: dict[str, Any] = {"source": WATCHLIST.name, "rows": [], "tv": "", "batch": len(b)}
+    vals = top10.value_flags(FUNDAMENTALS)
+    out["value_asof"] = (
+        dt.date.fromtimestamp(FUNDAMENTALS.stat().st_mtime).isoformat() if vals else None
+    )
     if b.empty:
         return {**out, "for_date": None, "asof": None, "timing": None, "ep_in_batch": 0}
     for_date = str(b["for_date"].iloc[0])
@@ -356,6 +361,8 @@ def top10_list() -> dict[str, Any]:
     nifty = parquet("nifty", "select * from {src} where date <= ? order by date", [asof])
     h = frame("hits")
     ranked = top10.rank(b.assign(signal=asof), h, top10.rs_at(close, asof))
+    value = pd.Series([vals.get(s) for s in ranked["symbol"]], index=ranked.index, dtype=object)
+    ranked = ranked.assign(value=value)
     return {
         **out,
         "for_date": for_date,

@@ -136,6 +136,10 @@ if (top.rows.length >= 3) {
   const status = sec.getByRole("status");
   assert.match(await status.innerText(), /Market open.*2 of \d+ triggered/, "status line counts triggers");
   if (top.timing?.ok === false) assert.match(await sec.innerText(), /Market switch OFF/i, "switch OFF is shown");
+  for (const [i, x] of top.rows.entries()) {
+    const want = x.value == null ? /not fetched/ : x.value.ok ? /\bvalue\b/i : /\brich\b/i;
+    assert.match(await rows.nth(i).innerText(), want, `row ${i + 1} (${x.symbol}): value flag`);
+  }
   await sec.getByRole("button", { name: "Copy TradingView list" }).click();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), top.tv, "clipboard holds the TradingView string");
   assert.match(await status.innerText(), /Copied \d+ tickers/);

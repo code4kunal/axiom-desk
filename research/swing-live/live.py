@@ -44,6 +44,7 @@ CFG = run.MARKETS["india"]
 COLS = ["book", "ticker", "signal_date", "entry_date", "entry", "stop", "qty", "rs", "status"]
 DHAN = "https://api.dhan.co/v2/marketfeed/quote"
 SCRIP = "https://images.dhan.co/api-data/api-scrip-master.csv"
+SCRIP_TIMEOUT = 60  # seconds; the job holds serve.LOCK while it waits
 
 
 # ---------------------------------------------------------------- data
@@ -53,7 +54,12 @@ def dhan_ids():
     """yfinance ticker -> Dhan NSE_EQ security id, from the public scrip master (cached daily)."""
     path = STATE / "scrip.csv"
     if not path.exists() or date.fromtimestamp(path.stat().st_mtime) < date.today():
-        urllib.request.urlretrieve(SCRIP, path)
+        # timeout + tmp-then-rename: a stalled or cut download never becomes today's cache
+        with urllib.request.urlopen(SCRIP, timeout=SCRIP_TIMEOUT) as r:
+            body = r.read()  # short of Content-Length raises IncompleteRead
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(body)
+        tmp.replace(path)
     m = pd.read_csv(path, low_memory=False)
     m = m[(m.SEM_EXM_EXCH_ID == "NSE") & (m.SEM_SEGMENT == "E") & (m.SEM_SERIES == "EQ")]
     return dict(zip(m.SEM_TRADING_SYMBOL + ".NS", m.SEM_SMST_SECURITY_ID.astype(int), strict=True))

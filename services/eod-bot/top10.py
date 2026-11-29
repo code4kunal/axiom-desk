@@ -109,6 +109,24 @@ def rank(batch: pd.DataFrame, history: pd.DataFrame, rs: pd.DataFrame, n: int = 
     )
 
 
+VALUE_COLS = ["ok", "pe_now", "pe_median", "pb_now", "pb_median", "eps_at_peak"]
+
+
+def value_flags(path: Path) -> dict[str, dict[str, Any]]:
+    """fundamentals.py's value check per symbol (EPS at a peak, P/E and P/B under their own
+    ~4-year median). Never backtested: today's snapshot only, shown as information."""
+    if not path.exists():
+        return {}
+    f = pd.read_csv(path).drop_duplicates("symbol", keep="last").set_index("symbol")[VALUE_COLS]
+    return {
+        str(s): {
+            str(k): bool(v) if k in ("ok", "eps_at_peak") else (None if pd.isna(v) else float(v))
+            for k, v in r.items()
+        }
+        for s, r in f.iterrows()
+    }
+
+
 def tv_symbol(symbol: str) -> str:
     """NSE symbol -> TradingView ticker. UNVERIFIED: TradingView spells M&M as M_M and
     BAJAJ-AUTO as BAJAJ_AUTO (`&` and `-` become `_`); not checked against TradingView itself."""

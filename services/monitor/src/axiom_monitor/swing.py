@@ -15,6 +15,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -31,6 +32,7 @@ from axiom_data.vendors.dhan import (
     CHAIN_MIN_INTERVAL_S,
     Chain,
     DhanClient,
+    DhanError,
     TokenProvider,
     parse_chain,
 )
@@ -217,9 +219,10 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 def _write_json(path: Path, obj: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(obj, indent=1, default=str))
-    tmp.replace(path)  # atomic: a crash mid-write never truncates the paper book
+    # unique tmp per write: `watch` and `track` in two shells never rename each other's file
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, suffix=".tmp", delete=False) as f:
+        f.write(json.dumps(obj, indent=1, default=str))
+    Path(f.name).replace(path)  # atomic: a crash mid-write never truncates the paper book
 
 
 def clean_quotes(chain: Chain, lq: float) -> dict[tuple[float, bool], tuple[float, float]]:
@@ -245,14 +248,14 @@ def scan(src: Source, cfg: SwingConfig, now: datetime) -> dict[str, Any]:
     if cfg.vix:
         try:
             vix_closes = src.closes("INDIA VIX", *cfg.vix)
-        except (KeyError, OSError, ValueError) as e:
+        except (KeyError, OSError, ValueError, DhanError) as e:
             notes.append(f"India VIX: {e}")
     markets: dict[str, Any] = {}
     ideas: list[Idea] = []
     for u in cfg.underlyings:
         try:
             m, found = _underlying(src, cfg, u, now, today, vix_closes)
-        except (KeyError, OSError, ValueError) as e:
+        except (KeyError, OSError, ValueError, DhanError) as e:
             notes.append(f"{u.name}: {e}")
             continue
         markets[u.name] = m
@@ -493,7 +496,7 @@ def watch_pass(
     for pid, pos in state.get("paper", {}).items():
         try:
             pnl, dte, shorts = mark(pos, src, cfg, now)
-        except (KeyError, OSError, ValueError, StopIteration) as e:
+        except (KeyError, OSError, ValueError, StopIteration, DhanError) as e:
             alert(f"PAPER {pid}: cannot mark ({e})")
             continue
         pos["last"] = {"time": now.isoformat(timespec="minutes"), "pnl": round(pnl, 2), "dte": dte}
@@ -505,6 +508,19 @@ def watch_pass(
             alert(f"EXIT {pid} {pos['underlying']} {pos['name']}: " + "; ".join(new))
     state["last_scan"] = [idea_to_json(i) for i in rep["ideas"]]
     return rep
+
+
+def merge_pass(disk: dict[str, Any], ran: Mapping[str, Any]) -> dict[str, Any]:
+    """A pass's results onto the state file as it is now: a `track`/`untrack` run while the
+    pass was scanning keeps its paper positions; only marks of still-open ones are copied."""
+    for k in ("alerted", "last_scan"):
+        if k in ran:
+            disk[k] = ran[k]
+    for pid, pos in disk.get("paper", {}).items():
+        for k in ("last", "fired"):
+            if k in ran.get("paper", {}).get(pid, {}):
+                pos[k] = ran["paper"][pid][k]
+    return disk
 
 
 def market_open(now: datetime) -> bool:
@@ -601,7 +617,9 @@ def main(argv: list[str] | None = None) -> None:
 
     while True:
         if args.snapshot or market_open(now):
+            state = _read_json(state_path)  # pick up track/untrack since the last pass
             rep = watch_pass(src, cfg, now, state, alert)
+            state = merge_pass(_read_json(state_path), state)
             _write_json(state_path, state)
             _save_iv(src, rep, now)
             print(
