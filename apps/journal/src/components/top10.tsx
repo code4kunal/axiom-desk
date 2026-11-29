@@ -114,18 +114,23 @@ export function Top10Section({ n }: { n: string }) {
     <Section n={n} title={d?.for_date ? `Top 10 for ${d.for_date}` : "Top 10 for the next session"} note={d?.asof ? `from ${d.source}, screened on the ${d.asof} close · ${d.batch} setups in the batch` : undefined} id="top10">
       {top.error && <ErrorState error={top.error} />}
       {top.loading && <Skeleton rows={10} />}
-      {d && !d.rows.length && (
+      {d && !d.rows.length && !d.batch && (
         <Empty title="No setups in watchlist.db.">
           The next session&apos;s list is written after the close by <Cmd>uv run python bot.py screen</Cmd> in services/eod-bot.
+        </Empty>
+      )}
+      {d && !d.rows.length && d.batch > 0 && d.filter && (
+        <Empty title={`None of ${d.batch} setups passed the filter.`}>
+          {d.filter.edge ? `${d.filter.edge} ${d.filter.edge === 1 ? "is an episodic pivot or GARP stock" : "are episodic pivots or GARP stocks"}, but none has a stop within ${fmtPct(d.filter.max_stop, 0)} of the entry.` : "None is an episodic pivot or a GARP stock."} No trade is a valid outcome.
         </Empty>
       )}
       {d && d.rows.length > 0 && (
         <>
           {d.timing && <SwitchNote t={d.timing} />}
           <p className="mb-3 max-w-[75ch] whitespace-normal text-ink-dim">
-            A watchlist, not a recommendation. In the backtest only episodic-pivot setups under the market switch had positive net R (about +0.4R a trade, near the Nifty&apos;s CAGR); they rank first.{" "}
-            {d.ep_in_batch === 0 ? <strong className="font-medium text-ink">No episodic pivot today, so every row below is from a screener with no positive net R.</strong> : `${d.ep_in_batch} episodic-pivot setup(s) in the batch.`}
-            {" "}Ranked by screeners agreeing in 14 days, then mean RS (1 week, 1 month, 3 months).
+            A watchlist, not a recommendation. Only setups that made money in the backtest are kept: episodic pivots (about +3.7% a trade with the market switch on) and GARP stocks (about +3.0%), with a stop at most {fmtPct(d.filter?.max_stop ?? 0.08, 0)} below the entry.{" "}
+            {d.filter && <strong className="font-medium text-ink">{d.filter.kept} of {d.batch} setups kept.</strong>}
+            {" "}Episodic pivots rank first, then by screeners agreeing in 14 days and mean RS (1 week, 1 month, 3 months).
           </p>
           <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
             <Button variant="primary" onClick={copy}>{copied?.startsWith("Copied") ? "Copied" : "Copy TradingView list"}</Button>
@@ -154,7 +159,7 @@ export function Top10Section({ n }: { n: string }) {
                     <Td num title={`1w ${fmtRank(r.rs_5)} · 1m ${fmtRank(r.rs_21)} · 3m ${fmtRank(r.rs_rank)}`}>{fmtRank(r.rs)}</Td>
                     <Td num>{r.confluence}</Td>
                     <Td><ValueCell v={r.value} /></Td>
-                    <Td>{r.ep ? <Stamp tone="text-c-magnet" title="Episodic pivot: positive net R in the backtest">EP</Stamp> : null} <span className="num">{r.screener}</span></Td>
+                    <Td>{r.ep ? <Stamp tone="text-c-magnet" title="Episodic pivot: positive net R in the backtest">EP</Stamp> : r.garp ? <Stamp tone="text-c-up" title={`GARP, FY ending ${r.fy_end}: net income and revenue up over 15%, ROE over 15%, PEG ${r.peg?.toFixed(1)}`}>GARP</Stamp> : null} <span className="num">{r.screener}</span></Td>
                     <Td className="min-w-[64ch] whitespace-normal text-caption text-ink-dim">{r.reason}</Td>
                   </tr>
                 );
@@ -164,6 +169,7 @@ export function Top10Section({ n }: { n: string }) {
           <p className="mt-2 max-w-[75ch] whitespace-normal text-caption text-ink-dim">
             Buy-stop: triggered once LTP reaches the entry, as <Cmd>bot.py watch</Cmd> does. Strong start: after the first 5-minute candle, a minor gap up, a green candle and high relative volume move the entry to that candle&apos;s high (<Cmd>bot.py strongstart</Cmd>). Both are read-only; this page places no orders.
             {" "}Value: <Cmd>fundamentals.py</Cmd> snapshot{d.value_asof ? ` of ${d.value_asof}` : ""}. &quot;value&quot; = EPS at its peak and P/E, P/B under the stock&apos;s own ~4-year median; &quot;rich&quot; = not all three. Never backtested, so information only.
+            {" "}GARP: <Cmd>garp.py</Cmd> yearly statements{d.filter?.garp_asof ? ` fetched ${d.filter.garp_asof}` : " (not fetched: run garp.py fetch)"}, a year counted 60 days after it ends; net income and revenue up over 15%, PEG 0-2, ROE over 15%, market cap over ₹1,000 crore. Backtested on Jun 2024-Nov 2026 only.
           </p>
         </>
       )}

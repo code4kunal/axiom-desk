@@ -10,6 +10,7 @@ regime_matrix_obs.csv
 dhan_orders.db
 eod.db
 fundamentals.csv
+garp_raw.csv
 watchlist.db
 intraday_*.db
 intraday_trades.csv

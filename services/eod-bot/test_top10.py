@@ -178,6 +178,12 @@ def api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(
         ja, "FUNDAMENTALS", tmp_path / "fundamentals.csv"
     )  # absent unless a test writes it
+    # TCS passes GARP: net income and revenue +30%, ROE 26%, P/E 120/2.6 = 46, PEG 1.5, mcap 1.2e11
+    pd.DataFrame({
+        "symbol": "TCS", "fy_end": ["2024-03-31", "2025-03-31"], "revenue": [1e10, 1.3e10],
+        "ni": [2e9, 2.6e9], "shares": 1e9, "equity": 1e10,
+    }).to_csv(tmp_path / "garp_raw.csv")  # fmt: skip
+    monkeypatch.setattr(ja, "GARP_RAW", tmp_path / "garp_raw.csv")
     monkeypatch.setattr(
         ja, "FILES", {k: tmp_path / f"{k}.csv" for k in ("hits", "trades", "intraday")}
     )
@@ -217,6 +223,25 @@ def test_top10_rows_carry_the_value_check_or_none(
     f.unlink()
     d = api.get("/api/top10").json()
     assert d["value_asof"] is None and all(r["value"] is None for r in d["rows"])
+
+
+def test_top10_keeps_only_ep_or_garp_with_a_stop_within_8pct(
+    api: TestClient, tmp_path: Path
+) -> None:
+    con = store.connect(tmp_path / "watchlist.db")
+    store.add(con, "2026-11-30", "M&M", 0, "qm_ep_wide", "long", 100.0, 91.0, 130.0)  # 9% stop
+    store.add(con, "2026-11-30", "NIFTYBEES", 0, "qm_leaders", "long", 100.0, 97.0, 110.0)
+    con.close()
+    d = api.get("/api/top10").json()
+    assert [(r["symbol"], r["screener"]) for r in d["rows"]] == [
+        ("M&M", "qm_episodic_pivot"), ("TCS", "qm_leaders")]  # fmt: skip
+    tcs = d["rows"][1]
+    assert tcs["garp"] is True and tcs["reason"].startswith("GARP: net income +30%")
+    assert d["filter"]["batch"] == 4 and d["filter"]["edge"] == 3 and d["filter"]["kept"] == 2
+    assert d["filter"]["max_stop"] == 0.08 and d["filter"]["garp_asof"] is not None
+    (tmp_path / "garp_raw.csv").unlink()  # no statements: GARP unknown, never a pass
+    d = api.get("/api/top10").json()
+    assert [r["symbol"] for r in d["rows"]] == ["M&M"] and d["filter"]["garp_asof"] is None
 
 
 def test_top10_with_no_watchlist_is_empty_not_an_error(api: TestClient, tmp_path: Path) -> None:
@@ -374,3 +399,10 @@ def test_watchlist_is_opened_read_only(tmp_path: Path) -> None:
     with pytest.raises(sqlite3.OperationalError):
         ro = sqlite3.connect(f"file:{tmp_path / 'watchlist.db'}?mode=ro", uri=True)
         ro.execute("delete from setups")
+
+
+def test_select_checks_stop_width_on_shorts_too() -> None:
+    b = pd.DataFrame({"screener": "qm_episodic_pivot", "side": ["long", "short", "short"],
+                      "entry": 100.0, "stop": [95.0, 120.0, 105.0]})  # fmt: skip
+    kept, counts = top10.select(b)
+    assert list(kept["stop"]) == [95.0, 105.0] and counts["kept"] == 2  # 20% short stop dropped
