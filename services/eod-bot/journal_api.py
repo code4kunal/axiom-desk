@@ -10,6 +10,7 @@ a fresh backtest shows up without a restart. Never opens market.duckdb.
 import datetime as dt
 import functools
 import json
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -368,6 +369,7 @@ def top10_list() -> dict[str, Any]:
 
 # One poll's state per process: rows advance through core.step across polls, like the watcher.
 _live: dict[str, Any] = {"key": None, "insts": None, "buy": {}, "ss": {}}
+_live_lock = threading.Lock()  # sync endpoints run in a thread pool: two tabs poll at once
 
 
 def live_rows(top: dict[str, Any]) -> list[dict[str, Any]]:
@@ -382,6 +384,11 @@ def live_rows(top: dict[str, Any]) -> list[dict[str, Any]]:
 def top10_live() -> dict[str, Any]:
     """Which top-10 setups have triggered: buy-stop (LTP >= entry) and the strong-start
     opening-range rule. Dhan LTP, read-only; never places an order."""
+    with _live_lock:
+        return _poll_live()
+
+
+def _poll_live() -> dict[str, Any]:
     import dhan_io
 
     top, t = top10_list(), now()

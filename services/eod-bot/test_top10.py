@@ -302,6 +302,43 @@ def test_live_strong_start_triggers_on_the_opening_range_high(
     assert by["M&M"]["strong_start"]["row"]["status"] == "triggered"
 
 
+def test_concurrent_polls_fetch_each_opening_range_once(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two tabs poll at once (FastAPI runs sync endpoints in a thread pool): one Dhan bars call per
+    symbol, not one per tab."""
+    import threading
+    import time
+
+    import dhan_io
+    import entries
+
+    calls = fake_dhan(monkeypatch, {"M&M": 99.0, "TCS": 90.0})
+
+    def slow(_dh: object, sid: str, _minutes: int) -> pd.DataFrame:
+        calls.append(f"bars {sid}")
+        time.sleep(0.2)  # a real Dhan round trip; lets the other poll catch up
+        return pd.DataFrame({"date": [dt.datetime(2026, 11, 30, 9, 15)]})
+
+    monkeypatch.setattr(dhan_io, "intraday", slow)
+
+    def weak(*_a: object, **_k: object) -> dict[str, Any]:
+        return {"ok": False, "reason": "weak"}
+
+    def one(*_a: object, **_k: object) -> float:
+        return 1.0
+
+    monkeypatch.setattr(entries, "strong_start", weak)
+    monkeypatch.setattr(entries, "daily_range", one)
+    at(monkeypatch, 9, 21)
+    ts = [threading.Thread(target=ja.top10_live) for _ in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert sorted(c for c in calls if c.startswith("bars")) == ["bars 1", "bars 2"]
+
+
 def test_watchlist_is_opened_read_only(tmp_path: Path) -> None:
     con = store.connect(tmp_path / "watchlist.db")
     store.add(con, "2026-11-30", "TCS", 0, "qm_leaders", "long", 100.0, 95.0, 115.0)
