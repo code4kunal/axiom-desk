@@ -16,7 +16,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
-      - run: uv sync --locked --python 3.12
+      # --all-packages: services/eod-bot is a non-package workspace member, so a plain sync skips
+      # its deps (pandas, duckdb, dhanhq, ...) and pyright/pytest fail on its imports
+      - run: uv sync --locked --all-packages --python 3.12
       - name: secrets in every pushed commit
         env:
           BEFORE: ${{ github.event.before }}
@@ -75,7 +77,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Playwright starts the test identity provider and the API alongside Next.
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
-      - run: uv sync --locked --python 3.12
+      # --all-packages: services/eod-bot is a non-package workspace member, so a plain sync skips
+      # its deps (pandas, duckdb, dhanhq, ...) and pyright/pytest fail on its imports
+      - run: uv sync --locked --all-packages --python 3.12
       - run: pnpm --filter desk exec playwright install --with-deps chromium
       - run: pnpm --filter desk e2e
         env:
