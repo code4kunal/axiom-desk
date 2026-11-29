@@ -30,6 +30,7 @@ GRAPH = (
 MIN_S, MAX_S, MAX_BYTES = 3, 15 * 60, 300 * 1024 * 1024  # Reels spec, ig-user/media reference
 QUOTA_FALLBACK = 50  # docs disagree (50 vs 100 / 24h); trust the live config, else the lower number
 POLL_EVERY_S, POLL_MAX_S = 60, 300  # docs: once per minute, no more than 5 minutes
+FFMPEG_TIMEOUT_S = 120  # a 90s API reel encodes in well under this; the CLI shares it
 CAPTION_MAX = 2200  # UNVERIFIED: not stated on the pages read; widely cited app limit
 BG, FG, ACCENT = (11, 13, 16), (236, 238, 240), (120, 200, 160)
 
@@ -181,7 +182,10 @@ def render(spec: dict[str, Any], out: Path) -> Path:
             f = Path(tmp) / f"s{i:03d}.png"
             compose(s).save(f)
             frames.append(f)
-        subprocess.run(ffmpeg_cmd(find_ffmpeg(), frames, secs, out), check=True)
+        # a hung ffmpeg would otherwise block the API's event loop for good
+        subprocess.run(
+            ffmpeg_cmd(find_ffmpeg(), frames, secs, out), check=True, timeout=FFMPEG_TIMEOUT_S
+        )
     if out.stat().st_size > MAX_BYTES:
         raise ValueError(f"{out} exceeds 300MB Reels limit")
     return out

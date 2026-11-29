@@ -117,3 +117,25 @@ def test_broken_image_gives_a_clear_refusal_not_a_500(
     r = http(svc).post("/capabilities/reels_render", json={"slides": [{"image": "bad.png"}]})
     assert r.status_code == 403 and "render failed" in r.text
     conn.close()
+
+
+def test_api_render_refuses_a_flood_of_tiny_slides(desk: Services) -> None:
+    c = http(desk)
+    flood = {"slides": [{"text": "x"}] * 9000, "seconds_per_slide": 0.01}  # 90s, 9000 frames
+    assert c.post("/capabilities/reels_render", json=flood).status_code == 422
+    huge = {"slides": [{"text": "x" * 200_000}]}
+    assert c.post("/capabilities/reels_render", json=huge).status_code == 422
+
+
+def test_hung_ffmpeg_is_killed_and_refused(
+    desk: Services, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from axiom_reels import reels
+
+    hang = tmp_path / "ffmpeg"
+    hang.write_text("#!/bin/sh\nexec sleep 30\n")  # a real child process that never finishes
+    hang.chmod(0o755)
+    monkeypatch.setattr(reels, "find_ffmpeg", lambda: str(hang))
+    monkeypatch.setattr(reels, "FFMPEG_TIMEOUT_S", 0.5)
+    r = http(desk).post("/capabilities/reels_render", json=SPEC)
+    assert r.status_code == 403 and "TimeoutExpired" in r.text
