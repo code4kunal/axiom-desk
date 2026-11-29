@@ -69,6 +69,79 @@ def confirm_fill(
     return None
 
 
+class Exits(TypedDict):
+    exit_i: int
+    exit: float
+    why: str
+    open: bool  # data ended before any exit: marked at the last close
+    half_px: float | None  # partial modes: price the first half was sold at
+    stop: float  # the stop in force after the last bar processed (live manager uses this)
+
+
+def run_exits(
+    o: FloatArray,
+    h: FloatArray,
+    lo: FloatArray,
+    c: FloatArray,
+    fill: int,
+    first: int,
+    px: float,
+    stop: float,
+    target: float,
+    risk: float,
+    mode: str,
+    ema: FloatArray | None = None,
+    entry: float | None = None,
+) -> Exits:
+    """Exit rules from bar `first` on, for a long bought at `px` on bar `fill` with initial
+    `stop`; `entry` = planned trigger (trail modes arm at entry + 1R), default px.
+    Shared by the backtest and the live manager so the two cannot drift apart."""
+    n = len(c)
+    entry = px if entry is None else entry
+    cur_stop, exit_px, exit_i = stop, None, -1  # exit_i is only read once exit_px is set
+    why = ""
+    half_px: float | None = None  # partial modes: price the first half was sold at
+    has_target = mode in ("3r", "be", "confirm")
+    hold = MAX_HOLD_LONG if mode == "trail_long" or mode in PARTIAL else MAX_HOLD
+    for i in range(first, min(fill + hold, n)):
+        kind = ("stop" if cur_stop <= stop else "breakeven stop" if cur_stop == px
+                else "trailing stop")  # fmt: skip
+        if i > fill and o[i] <= cur_stop:
+            exit_px, exit_i, why = o[i], i, f"gap below {kind}"
+        elif lo[i] <= cur_stop:
+            # fill bar touching both entry and stop: order unknown; low-first would have
+            # cancelled, high-first is stopped -> never "filled and alive"; book the stop
+            exit_px, exit_i, why = cur_stop, i, kind
+        elif has_target and i > fill and o[i] >= target:
+            exit_px, exit_i, why = o[i], i, "gap over target"
+        elif has_target and h[i] >= target:
+            exit_px, exit_i, why = target, i, "target"
+        elif mode == "ema" and i > fill:
+            if ema is None:  # same crash point as the old `ema[i]` on None
+                raise TypeError("mode='ema' needs ema")
+            if c[i] < ema[i]:
+                exit_px, exit_i, why = c[i], i, "close below 10-EMA"
+        if exit_px is not None:
+            break
+        if mode in PARTIAL and half_px is None and i > fill and h[i] >= px + PARTIAL_R * risk:
+            half_px = max(o[i], px + PARTIAL_R * risk)
+            cur_stop = max(cur_stop, px)
+        if mode in PARTIAL and half_px is not None:
+            cur_stop = max(cur_stop, lo[max(fill, i - TRAIL_LOOKBACK + 1) : i + 1].min())
+        if mode == "be" and c[i] >= px + risk:
+            cur_stop = max(cur_stop, px)
+        if mode in ("trail", "trail_long") and c[i] >= entry + risk:
+            cur_stop = max(cur_stop, lo[max(fill, i - TRAIL_LOOKBACK + 1) : i + 1].min())
+    still_open = False
+    if exit_px is None:  # time stop, or data ended (open trade marked at last close)
+        exit_i = min(fill + hold, n) - 1
+        exit_px = c[exit_i]
+        still_open = exit_i == n - 1 and exit_i < fill + hold - 1
+        why = "open" if still_open else f"time stop ({hold} sessions)"
+    return {"exit_i": exit_i, "exit": exit_px, "why": why, "open": still_open,
+            "half_px": half_px, "stop": cur_stop}  # fmt: skip
+
+
 def simulate(
     o: FloatArray,
     h: FloatArray,
@@ -109,51 +182,14 @@ def simulate(
     risk = (px if close_fill is not None else entry) - stop
     if risk <= 0:  # entry at/below stop; also implies the fill is above the stop
         return None
-    cur_stop, exit_px, exit_i = stop, None, -1  # exit_i is only read once exit_px is set
-    why = ""
-    half_px: float | None = None  # partial modes: price the first half was sold at
     first = fill + 1 if close_fill is not None else fill
-    has_target = mode in ("3r", "be", "confirm")
-    hold = MAX_HOLD_LONG if mode == "trail_long" or mode in PARTIAL else MAX_HOLD
-    for i in range(first, min(fill + hold, n)):
-        kind = ("stop" if cur_stop <= stop else "breakeven stop" if cur_stop == px
-                else "trailing stop")  # fmt: skip
-        if i > fill and o[i] <= cur_stop:
-            exit_px, exit_i, why = o[i], i, f"gap below {kind}"
-        elif lo[i] <= cur_stop:
-            # fill bar touching both entry and stop: order unknown; low-first would have
-            # cancelled, high-first is stopped -> never "filled and alive"; book the stop
-            exit_px, exit_i, why = cur_stop, i, kind
-        elif has_target and i > fill and o[i] >= target:
-            exit_px, exit_i, why = o[i], i, "gap over target"
-        elif has_target and h[i] >= target:
-            exit_px, exit_i, why = target, i, "target"
-        elif mode == "ema" and i > fill:
-            if ema is None:  # same crash point as the old `ema[i]` on None
-                raise TypeError("mode='ema' needs ema")
-            if c[i] < ema[i]:
-                exit_px, exit_i, why = c[i], i, "close below 10-EMA"
-        if exit_px is not None:
-            break
-        if mode in PARTIAL and half_px is None and i > fill and h[i] >= px + PARTIAL_R * risk:
-            half_px = max(o[i], px + PARTIAL_R * risk)
-            cur_stop = max(cur_stop, px)
-        if mode in PARTIAL and half_px is not None:
-            cur_stop = max(cur_stop, lo[max(fill, i - TRAIL_LOOKBACK + 1) : i + 1].min())
-        if mode == "be" and c[i] >= px + risk:
-            cur_stop = max(cur_stop, px)
-        if mode in ("trail", "trail_long") and c[i] >= entry + risk:
-            cur_stop = max(cur_stop, lo[max(fill, i - TRAIL_LOOKBACK + 1) : i + 1].min())
-    still_open = False
-    if exit_px is None:  # time stop, or data ended (open trade marked at last close)
-        exit_i = min(fill + hold, n) - 1
-        exit_px = c[exit_i]
-        still_open = exit_i == n - 1 and exit_i < fill + hold - 1
-        why = "open" if still_open else f"time stop ({hold} sessions)"
-    r = (exit_px - px) / risk
-    if half_px is not None:
-        r = 0.5 * (half_px - px) / risk + 0.5 * r
+    x = run_exits(o, h, lo, c, fill, first, px, stop, target, risk, mode, ema, entry)
+    r = (x["exit"] - px) / risk
+    why = x["why"]
+    if x["half_px"] is not None:
+        r = 0.5 * (x["half_px"] - px) / risk + 0.5 * r
         why = f"half at +{PARTIAL_R:g}R, rest: {why}"
+    exit_i, exit_px, still_open = x["exit_i"], x["exit"], x["open"]
     # R = planned risk (position sized at plan)
     return {"fill_i": fill, "exit_i": exit_i, "entry": px, "exit": exit_px,
             "r": r, "stop": stop, "target": target, "risk_pct": risk / px,

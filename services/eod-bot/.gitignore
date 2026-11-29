@@ -19,3 +19,5 @@ parquet/
 playbook.json
 backtest_signals.csv
 ui/
+live.db
+live.db-*

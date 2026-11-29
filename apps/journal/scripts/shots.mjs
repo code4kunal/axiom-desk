@@ -11,6 +11,7 @@ const routes = {
   ledger: "/",
   screener: "/screener",
   trades: "/trades",
+  live: "/live",
   ...(t ? { trade: `/trade/${encodeURIComponent(t.symbol)}/${t.screener}/${t.mode}/${t.signal}`, day: `/day/${t.fill}`, symbol: `/symbol/${encodeURIComponent(t.symbol)}` } : {}),
 };
 const browser = await chromium.launch();

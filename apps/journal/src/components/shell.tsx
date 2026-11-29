@@ -14,11 +14,12 @@ const NAV = [
   { n: "01", label: "Screener", path: "/screener", match: /^\/screener/ },
   { n: "02", label: "Day", path: "/day/latest", match: /^\/day/ },
   { n: "03", label: "Trades", path: "/trades", match: /^\/trades/ },
+  { n: "04", label: "Live", path: "/live", match: /^\/live/ },
 ];
 // Detail routes are reached from rows; the rail still names where you are.
 const DETAIL = [
-  { n: "04", label: "Trade", match: /^\/trade\// },
-  { n: "05", label: "Symbol", match: /^\/symbol\// },
+  { n: "05", label: "Trade", match: /^\/trade\// },
+  { n: "06", label: "Symbol", match: /^\/symbol\// },
 ];
 
 function ModeSwitch({ modes }: { modes: string[] }) {

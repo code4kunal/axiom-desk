@@ -91,6 +91,28 @@ await page.getByRole("button", { name: "Undo" }).first().click();
 assert.equal(await page.getByRole("list", { name: "Your drawings" }).count(), 0, "undo removes the line");
 ok("line + note draw, persist across reload, delete, undo");
 
+// Live: a populated book renders state words, stops and the manager log (API stubbed: the real
+// live.db is the user's account and stays untouched).
+await page.route("**/api/live", (r) => r.fulfill({ json: {
+  synced: 1795900000,
+  positions: [
+    { id: 1, symbol: "ABC", source: "manual", state: "managed", opened: "2026-11-02", qty: 100, avg_price: 100, init_stop: 95, stop: 98.5, half_done: 0, gtt_id: null, closed: null, r_realised: null },
+    { id: 2, symbol: "XYZ", source: "bot", state: "override", opened: "2026-11-03", qty: 40, avg_price: 250, init_stop: 240, stop: 240, half_done: 1, gtt_id: "G9", closed: null, r_realised: null },
+    { id: 3, symbol: "OLD", source: "manual", state: "closed", opened: "2026-10-01", qty: 0, avg_price: 50, init_stop: 47, stop: 49, half_done: 1, gtt_id: null, closed: "2026-10-20", r_realised: 1.4 },
+  ],
+  actions: [{ id: 1, ts: "2026-11-04T16:31:02", position_id: 1, kind: "modify_gtt", mode: "paper", status: "logged", payload: { order_flag: "SINGLE", trigger_price: 98.5, quantity: 100 } }],
+} }));
+await page.goto(base + "/live", { waitUntil: "networkidle" });
+const liveText = (await page.locator("main").innerText()).toLowerCase(); // stamps render uppercase
+for (const s of ["managed", "override", "single stop 98.5 for 100", "+1.40r", "xyz"]) assert.ok(liveText.includes(s), `live page shows ${s}`);
+await page.setViewportSize({ width: 375, height: 900 });
+assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, "live: no page-level horizontal scroll at 375");
+await page.screenshot({ path: "screenshots/live-populated-375-light.png", fullPage: true });
+await page.setViewportSize({ width: 1280, height: 900 });
+await page.screenshot({ path: "screenshots/live-populated-1280-light.png", fullPage: true });
+await page.unroute("**/api/live");
+ok("live page: states, stops, log, closed R; no overflow at 375");
+
 assert.deepEqual(errors, [], "no page errors");
 ok("no page errors");
 await b.close();

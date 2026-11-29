@@ -18,6 +18,34 @@ def next_weekday(d: dt.date) -> dt.date:
     return d
 
 
+def live_cmd(args: argparse.Namespace) -> None:
+    import dhan_io
+    import duckdb
+    import live
+    import notify
+    import nse_eod
+
+    con, today = live.connect(), dt.date.today().isoformat()
+    if args.cmd == "live-sync":
+        alerts = live.sync(con, live.HttpReads(), today)
+        if alerts:
+            notify.send("Dhan sync\n" + "\n".join(alerts))
+    elif args.cmd == "adopt":
+        print(live.adopt(con, args.symbol, args.stop))
+    elif args.cmd == "live-list":
+        for p in live.open_positions(con):
+            print(
+                f"{p['id']:>3} {p['symbol']:<12} {p['source']:<6} {p['state']:<9} x{p['qty']:<6} "
+                f"avg {p['avg_price']:<9.2f} stop {p['stop']}  gtt {p['gtt_id']}"
+            )
+    else:
+        reads = live.HttpReads()
+        pending = live.pending_sells(reads.get("/orders")) if dhan_io.has_creds() else {}
+        dh = dhan_io.client()[0] if dhan_io.is_live(args.live) else None
+        eod = duckdb.connect(str(nse_eod.DB), read_only=True)  # never holds the writer lock
+        notify.send("\n".join(live.manage(con, eod, args.live, today, dh, pending)))
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -75,7 +103,20 @@ def main(argv: list[str] | None = None) -> None:
     st.add_argument(
         "status", choices=["pending", "triggered", "target", "stopped", "cancelled", "skipped"]
     )
+    sub.add_parser("live-sync", help="Dhan holdings/positions/trades -> live.db (read-only)")
+    lm = sub.add_parser(
+        "live-manage", help="EOD: stops per the backtested plan (paper unless live)"
+    )
+    lm.add_argument("--live", action="store_true", help="real GTT changes; also needs DHAN_LIVE=1")
+    ad = sub.add_parser("adopt", help="set the stop of a synced position and manage it")
+    ad.add_argument("symbol")
+    ad.add_argument("--stop", type=float, required=True)
+    sub.add_parser("live-list", help="positions in live.db")
     args = p.parse_args(argv)
+
+    if args.cmd in ("live-sync", "live-manage", "adopt", "live-list"):
+        live_cmd(args)
+        return
 
     if args.cmd == "list":
         con = store.connect()

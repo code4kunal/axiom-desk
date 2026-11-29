@@ -178,6 +178,27 @@ def symbol(symbol: str, mode: str = "3r") -> dict[str, Any]:
     }
 
 
+@app.get("/api/live")
+def live_book() -> dict[str, Any]:
+    """Positions synced from Dhan and the manager's action log (live.db, read-only here)."""
+    import sqlite3
+
+    import live
+
+    if not live.DB.exists():
+        return {"positions": [], "actions": [], "synced": None}
+    con = sqlite3.connect(f"file:{live.DB}?mode=ro", uri=True)
+    con.row_factory = sqlite3.Row
+    pos = [
+        dict(r) for r in con.execute("select * from positions order by state = 'closed', id desc")
+    ]
+    acts = [dict(r) for r in con.execute("select * from actions order by id desc limit 200")]
+    for a in acts:
+        a["payload"] = json.loads(a["payload"] or "{}")
+        a.pop("response", None)  # raw broker replies stay in the db, not on the page
+    return {"positions": pos, "actions": acts, "synced": live.DB.stat().st_mtime}
+
+
 DEFAULT_BOOK = "C EP, confirm+partial, timing"  # the lead pre-registered hypothesis, not the best
 
 

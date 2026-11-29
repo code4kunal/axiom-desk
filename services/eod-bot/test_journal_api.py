@@ -123,3 +123,33 @@ def test_book_is_a_sized_account_not_a_sum_of_r(
     end = b["curve"][-1]["value"]
     assert 94 < end < 96  # 5 x -1R at 1% risk, less cost
     assert b["nifty"][-1]["value"] == 101.0
+
+
+def test_live_reads_positions_and_hides_broker_responses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import live
+
+    path = tmp_path / "live.db"
+    con = live.connect(path)
+    row = {
+        "symbol": "ABC",
+        "security_id": "1",
+        "source": "manual",
+        "state": "managed",
+        "opened": "2026-11-02",
+        "qty": 10,
+        "avg_price": 100.0,
+        "init_stop": 95.0,
+    }
+    pid = live.insert_position(con, row)
+    sql = (
+        "insert into actions(ts,position_id,kind,mode,payload,response,status) "
+        "values('t',?,'place_gtt','paper','{}','{\"secret\": 1}','logged')"
+    )
+    con.execute(sql, (pid,))
+    con.commit()
+    monkeypatch.setattr(live, "DB", path)
+    out = ja.live_book()
+    assert out["positions"][0]["symbol"] == "ABC"
+    assert "response" not in out["actions"][0]
