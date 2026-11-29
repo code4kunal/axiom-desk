@@ -1,0 +1,48 @@
+SB4CE dev by KN
+          n  mean    win  pnl_share_%
+KN                                   
+False   617  0.53  37.93        15.01
+True   1613  0.77  34.72        84.99
+
+SB4CE dev by KS
+          n  mean    win  pnl_share_%
+KS                                   
+False   245 -0.31  41.22        -9.47
+True   1985  0.83  34.91       109.47
+
+SB4CE spent_2024_26 by KN
+         n  mean    win  pnl_share_%
+KN                                  
+False  287 -0.62  34.84        70.52
+True   503 -0.19  36.18        29.48
+
+SB4CE spent_2024_26 by KS
+         n  mean    win  pnl_share_%
+KS                                  
+False   40 -2.87  32.50        34.68
+True   750 -0.21  35.87        65.32
+
+SBEPCE dev by KN
+         n  mean    win  pnl_share_%
+KN                                  
+False  293  0.66  39.93         1.52
+True   782  1.42  37.72        98.48
+
+SBEPCE dev by KS
+         n  mean    win  pnl_share_%
+KS                                  
+False  278 -0.40  41.37       -23.14
+True   797  1.77  37.26       123.14
+
+SBEPCE spent_2024_26 by KN
+         n  mean    win  pnl_share_%
+KN                                  
+False  154 -1.06  30.52        49.65
+True   262 -1.08  31.30        50.35
+
+SBEPCE spent_2024_26 by KS
+         n  mean    win  pnl_share_%
+KS                                  
+False   69 -0.45  36.23         9.94
+True   347 -1.20  29.97        90.06
+

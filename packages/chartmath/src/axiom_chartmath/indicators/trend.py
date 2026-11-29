@@ -1,5 +1,6 @@
 import math
 from collections import deque
+from collections.abc import Generator
 
 from axiom_chartmath.indicators import primitives as p
 from axiom_chartmath.indicators.registry import Out, Stepper, register
@@ -308,3 +309,49 @@ def keltner(period: int = 20, atr_period: int = 10, multiplier: float = 2.0) -> 
             out = {"upper": None, "middle": m, "lower": None}
         else:
             out = {"upper": m + multiplier * a, "middle": m, "lower": m - multiplier * a}
+
+
+def _kalman(length: int) -> Generator[float | None, float, None]:
+    r, q, var = 0.01 * length, 0.1 / length, 1.0
+    est: float | None = None
+    out: float | None = None
+    while True:
+        close = yield out
+        gain = var / (var + r)
+        out = None if est is None else est + gain * (close - est)
+        est = close if out is None else out
+        var = (1 - gain) * var + q
+
+
+def kalman_line(length: int) -> Generator[float | None, float, None]:
+    """One Kalman line over closes, primed; None on the first bar, which only seeds the estimate."""
+    return p.primed(_kalman(length))
+
+
+@register(
+    "kalman_trend",
+    group="trend",
+    reference=(
+        "Two scalar Kalman filters over the close, length L each: R = 0.01*L, Q = 0.1/L, "
+        "P starts at 1. Per bar K = P/(P+R), estimate += K*(close - estimate), "
+        "P = (1-K)*P + Q; the estimate is seeded from bar 0's close. trend_up is 1 when "
+        "fast > slow, else 0. Each line is shown from 2*L bars, once the start value has "
+        "washed out."
+    ),
+    warmup=lambda c: {"fast": 2 * c["fast"], "slow": 2 * c["slow"], "trend_up": 2 * c["slow"]},
+)
+def kalman_trend(fast: int = 50, slow: int = 150) -> Stepper:
+    fast_line, slow_line = kalman_line(fast), kalman_line(slow)
+    n = 0
+    out: Out = {}
+    while True:
+        bar = yield out
+        f, s = fast_line.send(bar.close), slow_line.send(bar.close)
+        f = f if n >= 2 * fast else None
+        s = s if n >= 2 * slow else None
+        n += 1
+        out = {
+            "fast": f,
+            "slow": s,
+            "trend_up": None if f is None or s is None else float(f > s),
+        }

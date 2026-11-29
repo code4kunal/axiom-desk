@@ -1,0 +1,5 @@
+year,strategy_pct,benchmark_pct,max_dd_pct,trades_closed,win_rate_pct,exposure_pct
+2021,-0.53,25.55,-0.53,1,0.0,0.1
+2022,-0.03,5.46,-0.03,0,,0.0
+2023,-0.49,21.01,-0.48,1,0.0,0.5
+2024,-0.22,10.36,-0.6,1,0.0,0.2

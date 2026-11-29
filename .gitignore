@@ -13,3 +13,5 @@ dist/
 *.tsbuildinfo
 playwright-report/
 test-results/
+services/monitor/monitor.json
+services/reels/out/

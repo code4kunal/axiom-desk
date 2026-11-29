@@ -1,0 +1,18 @@
+/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/stoic-stonebraker-81c90e/research/garp-kalman/gkp.py:106: Pandas4Warning: Starting with pandas version 4.0 all arguments of sum will be keyword-only.
+  n = ok.sum(1).clip(lower=1)
+/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/stoic-stonebraker-81c90e/research/garp-kalman/gkp.py:107: Pandas4Warning: Starting with pandas version 4.0 all arguments of sum will be keyword-only.
+  above = ((c > c.rolling(50).mean()) & ok).sum(1) / n
+/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/stoic-stonebraker-81c90e/research/garp-kalman/gkp.py:109: Pandas4Warning: Starting with pandas version 4.0 all arguments of sum will be keyword-only.
+  decl_veto = (((c < c.shift()) & ok).sum(1) / n > 0.60).rolling(3).sum() == 3
+/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/stoic-stonebraker-81c90e/research/garp-kalman/gkp.py:110: Pandas4Warning: Starting with pandas version 4.0 all arguments of sum will be keyword-only.
+  nh = ((c >= c.rolling(252).max()) & ok).sum(1)
+/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/stoic-stonebraker-81c90e/research/garp-kalman/gkp.py:111: Pandas4Warning: Starting with pandas version 4.0 all arguments of sum will be keyword-only.
+  nl = ((c <= c.rolling(252).min()) & ok).sum(1)
+/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/stoic-stonebraker-81c90e/research/garp-kalman/gkp.py:84: Pandas4Warning: 'bool' is not supported as a fill value for float64 dtype. In a future version, calling fillna with an incompatible value will raise. Explicitly cast to a common dtype before filling.
+  pas = pas.reindex(columns=tickers).fillna(False).astype(bool)
+W dev {"cagr_pct": 1.08, "max_dd_pct": -3.5, "calmar": 0.308, "positions": 123, "win_pct": 47.2, "mean_ret_pct": 0.44, "avg_R": 0.01, "exposure_pct": 6.5, "fees_inr": 22512.0, "sell_turnover_x_yr": 2.38, "exits": {"stop": 61, "trail": 16, "sector_rs_neg10": 11, "tp2": 10, "screen_fail": 7, "2x_below_ema50": 7, "open_at_end": 6, "time20": 5}, "nifty": {"cagr": 24.63, "dd": -16.11, "calmar": 1.529}, "pass_gate": false}
+W spent_2024_26 {"cagr_pct": -0.05, "max_dd_pct": -5.32, "calmar": -0.009, "positions": 148, "win_pct": 42.6, "mean_ret_pct": 0.02, "avg_R": 0.01, "exposure_pct": 9.5, "fees_inr": 26337.0, "sell_turnover_x_yr": 3.53, "exits": {"stop": 74, "2x_below_ema50": 21, "sector_rs_neg10": 13, "trail": 13, "time20": 10, "screen_fail": 10, "tp2": 4, "open_at_end": 3}, "nifty": {"cagr": 6.34, "dd": -15.23, "calmar": 0.416}, "pass_gate": false}
+/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/stoic-stonebraker-81c90e/research/garp-kalman/gkp.py:84: Pandas4Warning: 'bool' is not supported as a fill value for float64 dtype. In a future version, calling fillna with an incompatible value will raise. Explicitly cast to a common dtype before filling.
+  pas = pas.reindex(columns=tickers).fillna(False).astype(bool)
+U dev {"cagr_pct": 3.17, "max_dd_pct": -9.84, "calmar": 0.322, "positions": 432, "win_pct": 48.1, "mean_ret_pct": 0.39, "avg_R": 0.09, "exposure_pct": 26.2, "fees_inr": 82227.0, "sell_turnover_x_yr": 8.56, "exits": {"stop": 252, "trail": 67, "time20": 32, "2x_below_ema50": 27, "tp2": 24, "sector_rs_neg10": 22, "open_at_end": 8}, "nifty": {"cagr": 24.63, "dd": -16.11, "calmar": 1.529}, "pass_gate": false}
+U spent_2024_26 {"cagr_pct": -4.83, "max_dd_pct": -19.24, "calmar": -0.251, "positions": 289, "win_pct": 37.4, "mean_ret_pct": -0.7, "avg_R": -0.13, "exposure_pct": 19.5, "fees_inr": 47810.0, "sell_turnover_x_yr": 6.93, "exits": {"stop": 183, "trail": 42, "2x_below_ema50": 25, "time20": 17, "sector_rs_neg10": 8, "tp2": 8, "open_at_end": 5, "time10_half": 1}, "nifty": {"cagr": 6.34, "dd": -15.23, "calmar": 0.416}, "pass_gate": false}

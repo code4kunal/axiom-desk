@@ -1,0 +1,38 @@
+{
+ "book": {
+  "cagr_pct": 41.73,
+  "max_dd_pct": -23.23,
+  "dd_peak": "2022-01-14",
+  "dd_trough": "2022-06-20",
+  "calmar": 1.797,
+  "sharpe_rf0": 1.88,
+  "beta": 1.003,
+  "vol_pct": 19.9,
+  "position_win_pct": 56.0,
+  "month_win_pct": 68.3,
+  "roll12m_win_pct": 73.8
+ },
+ "nifty": {
+  "cagr_pct": 24.63,
+  "max_dd_pct": -16.11,
+  "dd_peak": "2021-10-18",
+  "dd_trough": "2022-06-17",
+  "calmar": 1.529,
+  "sharpe_rf0": 1.703,
+  "beta": 1.0,
+  "vol_pct": 13.7,
+  "position_win_pct": null,
+  "month_win_pct": 63.4,
+  "roll12m_win_pct": 94.8
+ },
+ "names_held": {
+  "count": 78.0,
+  "mean": 39.7,
+  "std": 19.4,
+  "min": 11.0,
+  "25%": 16.0,
+  "50%": 40.0,
+  "75%": 56.0,
+  "max": 75.0
+ }
+}

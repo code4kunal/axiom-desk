@@ -1,0 +1,19 @@
+stage,period,events,still_open_at_end,win_rate_pct,mean_net_pct,median_net_pct,profit_factor,mean_r,mean_excess_vs_bench_pct,median_hold_sessions
+all fillable setups (no R:R gate),all,121,3,26.4,1.89,-2.42,1.668,0.341,-2.27,20.0
+all fillable setups (no R:R gate),first_80pct,102,0,27.5,2.41,-2.24,1.924,0.444,-2.15,22.0
+all fillable setups (no R:R gate),last_20pct,19,3,21.1,-0.94,-3.36,0.763,-0.21,-2.95,15.0
++ R:R >= 1.5,all,14,1,35.7,0.95,-2.26,1.443,0.182,-2.27,15.5
++ R:R >= 1.5,first_80pct,12,0,41.7,1.65,-1.46,1.832,0.385,-2.19,16.5
++ R:R >= 1.5,last_20pct,2,1,0.0,-3.2,-3.2,0.0,-1.036,-2.74,13.0
++ RS top 30%,all,3,1,66.7,13.32,17.88,57.23,3.405,3.53,40.0
++ RS top 30%,first_80pct,3,0,66.7,13.32,17.88,57.23,3.405,3.53,40.0
++ RS top 30%,last_20pct,0,1,,,,,,,
+"no R:R, + RS top 30%",all,33,2,21.2,1.13,-2.64,1.409,0.264,-1.89,18.0
+"no R:R, + RS top 30%",first_80pct,31,0,22.6,1.57,-2.48,1.607,0.347,-1.55,18.0
+"no R:R, + RS top 30%",last_20pct,2,2,0.0,-5.65,-5.65,0.0,-1.019,-7.04,16.5
+"no R:R, RS, sector top 5",all,14,2,7.1,-2.82,-3.96,0.25,-0.518,-3.43,14.0
+"no R:R, RS, sector top 5",first_80pct,12,0,8.3,-2.35,-3.39,0.318,-0.435,-2.83,14.0
+"no R:R, RS, sector top 5",last_20pct,2,2,0.0,-5.65,-5.65,0.0,-1.019,-7.04,16.5
+"relaxed: no R:R, RS, sector top 5, regime",all,11,2,9.1,-2.88,-4.47,0.294,-0.521,-4.2,16.0
+"relaxed: no R:R, RS, sector top 5, regime",first_80pct,9,0,11.1,-2.26,-4.05,0.393,-0.41,-3.57,16.0
+"relaxed: no R:R, RS, sector top 5, regime",last_20pct,2,2,0.0,-5.65,-5.65,0.0,-1.019,-7.04,16.5

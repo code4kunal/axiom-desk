@@ -1,0 +1,314 @@
+{
+ "names_2016": {
+  "L": 100,
+  "M": 150,
+  "S": 15
+ },
+ "names_2019": {
+  "L": 100,
+  "M": 150,
+  "S": 99
+ },
+ "names_2023": {
+  "L": 100,
+  "M": 150,
+  "S": 250
+ },
+ "L|cash": {
+  "cagr_pct": 12.22,
+  "max_dd_pct": -30.8,
+  "calmar": 0.397,
+  "sharpe_rf0": 0.746,
+  "beta": 0.594,
+  "vol_pct": 17.9,
+  "position_win_pct": 54.0,
+  "month_win_pct": 52.6
+ },
+ "L|def": {
+  "cagr_pct": 14.32,
+  "max_dd_pct": -46.51,
+  "calmar": 0.308,
+  "sharpe_rf0": 0.8,
+  "beta": 0.675,
+  "vol_pct": 19.4,
+  "position_win_pct": 54.1,
+  "month_win_pct": 62.1
+ },
+ "L|raw": {
+  "cagr_pct": 17.15,
+  "max_dd_pct": -41.57,
+  "calmar": 0.413,
+  "sharpe_rf0": 0.84,
+  "beta": 1.085,
+  "vol_pct": 22.2,
+  "position_win_pct": 55.5,
+  "month_win_pct": 66.3
+ },
+ "M|cash": {
+  "cagr_pct": 27.31,
+  "max_dd_pct": -39.26,
+  "calmar": 0.696,
+  "sharpe_rf0": 1.349,
+  "beta": 0.544,
+  "vol_pct": 19.7,
+  "position_win_pct": 54.4,
+  "month_win_pct": 57.9
+ },
+ "M|def": {
+  "cagr_pct": 29.71,
+  "max_dd_pct": -48.18,
+  "calmar": 0.617,
+  "sharpe_rf0": 1.362,
+  "beta": 0.625,
+  "vol_pct": 21.1,
+  "position_win_pct": 54.5,
+  "month_win_pct": 65.3
+ },
+ "M|raw": {
+  "cagr_pct": 34.57,
+  "max_dd_pct": -36.24,
+  "calmar": 0.954,
+  "sharpe_rf0": 1.37,
+  "beta": 1.009,
+  "vol_pct": 24.3,
+  "position_win_pct": 54.8,
+  "month_win_pct": 68.4
+ },
+ "S|cash": {
+  "cagr_pct": 22.49,
+  "max_dd_pct": -33.29,
+  "calmar": 0.676,
+  "sharpe_rf0": 1.185,
+  "beta": 0.516,
+  "vol_pct": 19.0,
+  "position_win_pct": 50.5,
+  "month_win_pct": 54.7
+ },
+ "S|def": {
+  "cagr_pct": 24.82,
+  "max_dd_pct": -45.13,
+  "calmar": 0.55,
+  "sharpe_rf0": 1.209,
+  "beta": 0.597,
+  "vol_pct": 20.5,
+  "position_win_pct": 50.8,
+  "month_win_pct": 62.1
+ },
+ "S|raw": {
+  "cagr_pct": 24.66,
+  "max_dd_pct": -40.7,
+  "calmar": 0.606,
+  "sharpe_rf0": 1.087,
+  "beta": 0.965,
+  "vol_pct": 23.2,
+  "position_win_pct": 50.8,
+  "month_win_pct": 65.3
+ },
+ "LMS|cash": {
+  "cagr_pct": 21.81,
+  "max_dd_pct": -38.49,
+  "calmar": 0.567,
+  "sharpe_rf0": 1.094,
+  "beta": 0.551,
+  "vol_pct": 20.3,
+  "position_win_pct": 52.0,
+  "month_win_pct": 53.7
+ },
+ "LMS|def": {
+  "cagr_pct": 24.08,
+  "max_dd_pct": -49.64,
+  "calmar": 0.485,
+  "sharpe_rf0": 1.126,
+  "beta": 0.632,
+  "vol_pct": 21.7,
+  "position_win_pct": 52.3,
+  "month_win_pct": 62.1
+ },
+ "LMS|raw": {
+  "cagr_pct": 26.1,
+  "max_dd_pct": -44.56,
+  "calmar": 0.586,
+  "sharpe_rf0": 1.078,
+  "beta": 1.028,
+  "vol_pct": 24.8,
+  "position_win_pct": 52.8,
+  "month_win_pct": 67.4
+ },
+ "today_nifty100|cash": {
+  "cagr_pct": 21.49,
+  "max_dd_pct": -18.62,
+  "calmar": 1.154,
+  "sharpe_rf0": 1.363,
+  "beta": 0.544,
+  "vol_pct": 15.4,
+  "position_win_pct": 55.0,
+  "month_win_pct": 55.8
+ },
+ "today_nifty100|raw": {
+  "cagr_pct": 30.26,
+  "max_dd_pct": -35.02,
+  "calmar": 0.864,
+  "sharpe_rf0": 1.511,
+  "beta": 0.985,
+  "vol_pct": 19.1,
+  "position_win_pct": 56.7,
+  "month_win_pct": 70.5
+ },
+ "today_niftymidcap150|cash": {
+  "cagr_pct": 25.12,
+  "max_dd_pct": -23.31,
+  "calmar": 1.078,
+  "sharpe_rf0": 1.498,
+  "beta": 0.504,
+  "vol_pct": 16.1,
+  "position_win_pct": 56.5,
+  "month_win_pct": 61.1
+ },
+ "today_niftymidcap150|raw": {
+  "cagr_pct": 34.01,
+  "max_dd_pct": -33.25,
+  "calmar": 1.023,
+  "sharpe_rf0": 1.626,
+  "beta": 0.91,
+  "vol_pct": 19.6,
+  "position_win_pct": 57.4,
+  "month_win_pct": 73.7
+ },
+ "today_niftysmallcap250|cash": {
+  "cagr_pct": 24.73,
+  "max_dd_pct": -41.45,
+  "calmar": 0.597,
+  "sharpe_rf0": 1.299,
+  "beta": 0.516,
+  "vol_pct": 18.7,
+  "position_win_pct": 53.7,
+  "month_win_pct": 54.7
+ },
+ "today_niftysmallcap250|raw": {
+  "cagr_pct": 31.95,
+  "max_dd_pct": -47.51,
+  "calmar": 0.672,
+  "sharpe_rf0": 1.35,
+  "beta": 0.987,
+  "vol_pct": 22.9,
+  "position_win_pct": 54.6,
+  "month_win_pct": 66.3
+ },
+ "today_nifty500|cash": {
+  "cagr_pct": 31.08,
+  "max_dd_pct": -32.75,
+  "calmar": 0.949,
+  "sharpe_rf0": 1.603,
+  "beta": 0.53,
+  "vol_pct": 18.3,
+  "position_win_pct": 54.9,
+  "month_win_pct": 62.1
+ },
+ "today_nifty500|raw": {
+  "cagr_pct": 38.47,
+  "max_dd_pct": -42.73,
+  "calmar": 0.9,
+  "sharpe_rf0": 1.602,
+  "beta": 0.971,
+  "vol_pct": 22.3,
+  "position_win_pct": 55.3,
+  "month_win_pct": 73.7
+ },
+ "blend_50_30_20|cash": {
+  "cagr_pct": 19.99,
+  "max_dd_pct": -35.94,
+  "calmar": 0.556,
+  "sharpe_rf0": 1.093,
+  "beta": 0.569,
+  "vol_pct": 18.6,
+  "position_win_pct": 52.8,
+  "month_win_pct": 55.8
+ },
+ "blend_50_30_20|def": {
+  "cagr_pct": 22.23,
+  "max_dd_pct": -47.98,
+  "calmar": 0.463,
+  "sharpe_rf0": 1.121,
+  "beta": 0.65,
+  "vol_pct": 20.1,
+  "position_win_pct": 52.9,
+  "month_win_pct": 64.2
+ },
+ "blend_50_30_20|raw": {
+  "cagr_pct": 25.32,
+  "max_dd_pct": -42.58,
+  "calmar": 0.595,
+  "sharpe_rf0": 1.127,
+  "beta": 1.032,
+  "vol_pct": 22.8,
+  "position_win_pct": 53.5,
+  "month_win_pct": 68.4
+ },
+ "blend_34_33_33|cash": {
+  "cagr_pct": 21.52,
+  "max_dd_pct": -34.7,
+  "calmar": 0.62,
+  "sharpe_rf0": 1.164,
+  "beta": 0.557,
+  "vol_pct": 18.6,
+  "position_win_pct": 52.8,
+  "month_win_pct": 54.7
+ },
+ "blend_34_33_33|def": {
+  "cagr_pct": 23.79,
+  "max_dd_pct": -46.06,
+  "calmar": 0.516,
+  "sharpe_rf0": 1.187,
+  "beta": 0.638,
+  "vol_pct": 20.1,
+  "position_win_pct": 52.9,
+  "month_win_pct": 63.2
+ },
+ "blend_34_33_33|raw": {
+  "cagr_pct": 27.1,
+  "max_dd_pct": -40.07,
+  "calmar": 0.676,
+  "sharpe_rf0": 1.191,
+  "beta": 1.018,
+  "vol_pct": 22.8,
+  "position_win_pct": 53.5,
+  "month_win_pct": 67.4
+ },
+ "blend_20_40_40|cash": {
+  "cagr_pct": 22.8,
+  "max_dd_pct": -33.63,
+  "calmar": 0.678,
+  "sharpe_rf0": 1.204,
+  "beta": 0.548,
+  "vol_pct": 18.9,
+  "position_win_pct": 52.8,
+  "month_win_pct": 52.6
+ },
+ "blend_20_40_40|def": {
+  "cagr_pct": 25.08,
+  "max_dd_pct": -44.28,
+  "calmar": 0.566,
+  "sharpe_rf0": 1.224,
+  "beta": 0.629,
+  "vol_pct": 20.4,
+  "position_win_pct": 52.9,
+  "month_win_pct": 62.1
+ },
+ "blend_20_40_40|raw": {
+  "cagr_pct": 28.85,
+  "max_dd_pct": -38.01,
+  "calmar": 0.759,
+  "sharpe_rf0": 1.235,
+  "beta": 1.006,
+  "vol_pct": 23.1,
+  "position_win_pct": 53.5,
+  "month_win_pct": 67.4
+ },
+ "NIFTYBEES": {
+  "cagr_pct": 14.63,
+  "max_dd_pct": -36.34,
+  "calmar": 0.402,
+  "sharpe_rf0": 0.984,
+  "vol_pct": 15.4
+ }
+}

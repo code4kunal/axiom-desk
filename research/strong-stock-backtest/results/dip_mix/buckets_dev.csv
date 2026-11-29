@@ -1,0 +1,13 @@
+rule,pick,bucket,n,win_pct,mean_pct
+sma5,A_flag,L,617,68.7,0.63
+sma5,A_flag,M,623,69.8,0.93
+sma5,A_flag,S,101,72.3,1.59
+sma5,A_or_B,L,698,67.3,0.46
+sma5,A_or_B,M,699,69.0,0.82
+sma5,A_or_B,S,108,73.1,1.61
+prev_high,A_flag,L,613,70.6,0.79
+prev_high,A_flag,M,614,70.2,1.28
+prev_high,A_flag,S,100,74.0,1.64
+prev_high,A_or_B,L,692,69.9,0.68
+prev_high,A_or_B,M,686,69.0,1.12
+prev_high,A_or_B,S,107,74.8,1.74

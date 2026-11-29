@@ -1,0 +1,8 @@
+.venv/
+cache/
+fetch.log
+fetch.err
+__pycache__/
+.pytest_cache/
+results/screen_long.csv
+cache_live/

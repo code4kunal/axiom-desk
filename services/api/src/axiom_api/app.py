@@ -2,9 +2,11 @@
 
 import os
 import sqlite3
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Annotated, Any
 
 from axiom_core.audit import AuditLog
@@ -15,6 +17,7 @@ from axiom_core.registry import Binding, Entitlements, Registry
 from axiom_core.runs import RunStore
 from axiom_core.session import PendingLogins, SessionStore, Unauthenticated
 from axiom_core.tenancy import Directory
+from axiom_reels.capabilities import reel_capabilities
 from fastapi import Body, FastAPI, Header
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -46,6 +49,11 @@ def build_services(conn: sqlite3.Connection, clock: Callable[[], float]) -> Serv
     entitlements = Entitlements(conn)
     registry = Registry(authz, entitlements, audit)
     registry.register(latest_run(runs))
+    # REELS_MEDIA_DIR unset: no image slides, so callers cannot make the server read files
+    media = os.environ.get("REELS_MEDIA_DIR")
+    out = os.environ.get("REELS_OUT_DIR") or os.path.join(tempfile.gettempdir(), "axiom-reels")
+    for cap in reel_capabilities(clock, Path(media) if media else None, Path(out)):
+        registry.register(cap)
     sessions = SessionStore(conn, directory, audit, clock)
     pending = PendingLogins(conn, clock)
     return Services(audit, directory, authz, sessions, pending, runs, entitlements, registry)

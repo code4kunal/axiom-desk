@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "8ef343ed-db2a-40bf-92c6-837016135dc5",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/nifty-options-futures-wizard-8e56a8/docs/diagrams/src/live-options-cockpit.architecture.json",
+  "output": "/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/nifty-options-futures-wizard-8e56a8/docs/diagrams/live-options-cockpit.html",
+  "specification": {
+    "sha256": "6dd0a11da7265a06938c89ea1074bc05e94be2ea1dc71f202c73752b9876759e",
+    "bytes": 3923
+  },
+  "artifact": {
+    "sha256": "1864e60f21555587a696ad3abe65ebd87819f8a50f35fa12dac3aa74a2fe647f",
+    "bytes": 854170
+  }
+}

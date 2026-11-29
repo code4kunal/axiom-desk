@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/nifty-options-futures-wizard-8e56a8/.archify/architecture-options-cockpit-20261119-1200/candidate.json",
+    "sha256": "4ee54a80b32d0af5ce7fee7c84123191ab1aec1311b539bf168b591c811c86c7",
+    "bytes": 3634
+  },
+  "artifact": {
+    "path": "/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/nifty-options-futures-wizard-8e56a8/docs/diagrams/options-wizard-cockpit.html",
+    "sha256": "7dcbfba10070d54be8463808b4c35b98c0b8ccb416c7d86b087d0dd608cb6875",
+    "bytes": 849556
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/nifty-options-futures-wizard-8e56a8/docs/diagrams/options-wizard-cockpit.finalize.json",
+    "summaryReceipt": "/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/nifty-options-futures-wizard-8e56a8/docs/diagrams/options-wizard-cockpit.finalize-summary.json",
+    "browserCheckReceipt": "/Users/kunalsaxena/Desktop/axiom-desk/.claude/worktrees/nifty-options-futures-wizard-8e56a8/docs/diagrams/options-wizard-cockpit.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-19T06:16:46.026Z",
+    "source": "network",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3956,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

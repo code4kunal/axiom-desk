@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Live options cockpit",
+    "output": "docs/diagrams/live-options-cockpit.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    { "id": "dhan-rest", "type": "external", "label": "Dhan REST", "sublabel": "positions, chain, bars", "pos": [40, 120], "size": [150, 64], "tag": "chain 1 per 3 s" },
+    { "id": "dhan-ws", "type": "external", "label": "Dhan live feed", "sublabel": "websocket", "pos": [40, 280], "size": [150, 64], "tag": "codes 805-809" },
+    { "id": "nse", "type": "external", "label": "NSE archive", "sublabel": "participant OI CSV", "pos": [40, 440], "size": [150, 64], "tag": "EOD only" },
+    { "id": "feed", "type": "backend", "label": "Feed thread", "sublabel": "prices, OI, 5-min bars", "pos": [270, 280], "size": [150, 64] },
+    { "id": "loop", "type": "backend", "label": "Compute pass", "sublabel": "Kalman, VRP, straddle, OI", "pos": [500, 280], "size": [160, 64], "tag": "every few s" },
+    { "id": "outbox", "type": "messagebus", "label": "Outbox", "sublabel": "alerts + insights", "pos": [740, 120], "size": [150, 64], "tag": "cursor ack" },
+    { "id": "snapshot", "type": "database", "label": "Snapshot", "sublabel": "latest numbers", "pos": [740, 280], "size": [150, 64] },
+    { "id": "state", "type": "database", "label": "State file", "sublabel": "JSON on disk", "pos": [740, 440], "size": [150, 64] },
+    { "id": "n8n", "type": "cloud", "label": "n8n", "sublabel": "schedules + dedupe", "pos": [980, 120], "size": [150, 64] },
+    { "id": "telegram", "type": "external", "label": "Telegram", "sublabel": "trader's chat", "pos": [1210, 120], "size": [150, 64] },
+    { "id": "route", "type": "security", "label": "Desk route", "sublabel": "apps/desk server", "pos": [980, 280], "size": [150, 64], "tag": "404 unless local" },
+    { "id": "screen", "type": "frontend", "label": "Cockpit screen", "sublabel": "chart-ts + rail", "pos": [1210, 280], "size": [150, 64] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "services/monitor on laptop, 127.0.0.1:8787", "wraps": ["feed", "loop", "outbox", "snapshot", "state"] }
+  ],
+  "connections": [
+    { "id": "ws-to-feed", "from": "dhan-ws", "to": "feed", "label": "binary packets", "variant": "emphasis" },
+    { "id": "feed-to-loop", "from": "feed", "to": "loop", "label": "last prices", "variant": "emphasis" },
+    { "id": "rest-to-loop", "from": "dhan-rest", "to": "loop", "label": "throttled REST" },
+    { "id": "nse-to-loop", "from": "nse", "to": "loop", "label": "evening fetch", "variant": "dashed" },
+    { "id": "loop-to-outbox", "from": "loop", "to": "outbox", "label": "new alerts" },
+    { "id": "loop-to-snapshot", "from": "loop", "to": "snapshot", "label": "write", "variant": "emphasis" },
+    { "id": "loop-state", "from": "loop", "to": "state", "label": "save + restore" },
+    { "id": "n8n-reads-outbox", "from": "n8n", "to": "outbox", "label": "GET /tick?after=", "variant": "security" },
+    { "id": "n8n-to-telegram", "from": "n8n", "to": "telegram", "label": "send" },
+    { "id": "route-reads-snapshot", "from": "route", "to": "snapshot", "label": "GET /state", "variant": "security" },
+    { "id": "route-to-screen", "from": "route", "to": "screen", "label": "JSON poll" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Inputs", "items": ["Dhan feed drives prices and OI; REST fills positions and the chain", "NSE participant OI is end-of-day only, never shown as intraday flow"] },
+    { "dot": "emerald", "title": "Monitor", "items": ["Python owns all maths; no LLM writes numbers", "Feed states: Live, Stale, Backoff, WaitToken on 807/809, Halted on 805/806/808", "Positions failure blanks only book and guards"] },
+    { "dot": "rose", "title": "Read-only, local", "items": ["No orders anywhere", "/tick and /state need the monitor key", "Desk page and route 404 without COCKPIT_MONITOR_URL"] }
+  ]
+}

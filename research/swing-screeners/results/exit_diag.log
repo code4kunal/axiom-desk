@@ -1,0 +1,33 @@
+== SB4CE dev, all 30550 signals (no slot limit), net of 0.45% costs
+mean 0.57%  win 38.2%  median bars 5  top-10% RS mean 1.41% (n=3055)
+               n  mean_ret  mean_mfe  bars  after5  after20  after60
+reason                                                              
+stop        8249     -5.68      0.88   3.0    0.41     1.73     6.31
+time       15291     -0.84      1.70   5.0    0.42     2.02     6.36
+trail_ema   7010     10.99     22.31  19.0    0.62     2.17     7.10
+winners: avg ret 7.91% vs avg peak 13.83% (kept 57%)
+trades that reached +20% at a close: 2481 (8.1%), avg exit 26.45%, avg peak 43.02%
+share of trades by bars held: [ 2002 21612  1212  2593  2972   159]
+
+== SBEPCEKN dev, all 9723 signals (no slot limit), net of 0.45% costs
+mean 1.63%  win 36.7%  median bars 15  top-10% RS mean 2.66% (n=973)
+              n  mean_ret  mean_mfe  bars  after5  after20  after60
+reason                                                             
+stop       5086     -6.85      1.52   6.0    0.56     1.65     5.14
+time         30     -3.32      2.85  60.0    0.87     0.14     6.76
+trail_ema  4607     11.02     22.81  25.0    0.81     2.24     6.40
+winners: avg ret 15.11% vs avg peak 26.84% (kept 56%)
+trades that reached +20% at a close: 1655 (17.0%), avg exit 27.11%, avg peak 43.65%
+share of trades by bars held: [ 584 1641 1622 2361 3272  243]
+
+== MIXRE dev, all 4594 signals (no slot limit), net of 0.45% costs
+mean 0.69%  win 32.7%  median bars 12  top-10% RS mean 2.57% (n=460)
+              n  mean_ret  mean_mfe  bars  after5  after20  after60
+reason                                                             
+stop       1471     -6.36     -0.52   4.0    0.65     1.29     4.39
+trail      1333     -3.93      0.89  11.0   -0.20     0.78     2.62
+trail_ema  1790      9.91     20.91  24.0    0.87     2.18     5.04
+winners: avg ret 12.72% vs avg peak 22.86% (kept 56%)
+trades that reached +20% at a close: 586 (12.8%), avg exit 26.09%, avg peak 41.16%
+share of trades by bars held: [ 768  637  690 1280 1151   68]
+

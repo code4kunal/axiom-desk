@@ -1,0 +1,23 @@
+[project]
+name = "axiom-monitor"
+version = "0.1.0"
+description = "Read-only live options monitor: Dhan positions to surface greeks, VRP, OI and guard alerts for n8n."
+requires-python = ">=3.12,<3.13"
+dependencies = ["axiom-quant", "axiom-chartmath", "axiom-data", "axiom-options"]
+
+[project.scripts]
+axiom-monitor = "axiom_monitor.server:main"
+axiom-swing = "axiom_monitor.swing:main"
+
+[tool.uv.sources]
+axiom-quant = { workspace = true }
+axiom-chartmath = { workspace = true }
+axiom-data = { workspace = true }
+axiom-options = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/axiom_monitor"]

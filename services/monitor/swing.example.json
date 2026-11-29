@@ -1,0 +1,19 @@
+{
+  "_note": "No secrets here. Security ids, segments and lot sizes are UNVERIFIED except NIFTY 13/IDX_I and the NSE_EQ stock segment (Dhan skill docs). Confirm lots against the current NSE F&O lot list before trusting rupee figures.",
+  "rate": 0.065,
+  "vix": {"scrip": 21, "seg": "IDX_I", "instrument": "INDEX"},
+  "dte_min": 14,
+  "dte_max": 60,
+  "max_expiries": 2,
+  "low_quality_spread": 0.2,
+  "alert_min_score": 0.05,
+  "underlyings": [
+    {"name": "NIFTY", "scrip": 13, "seg": "IDX_I", "instrument": "INDEX", "lot": 75, "vix_rank": true},
+    {"name": "BANKNIFTY", "scrip": 25, "seg": "IDX_I", "instrument": "INDEX", "lot": 35},
+    {"name": "RELIANCE", "scrip": 2885, "seg": "NSE_EQ", "instrument": "EQUITY", "lot": 500},
+    {"name": "HDFCBANK", "scrip": 1333, "seg": "NSE_EQ", "instrument": "EQUITY", "lot": 550},
+    {"name": "ICICIBANK", "scrip": 4963, "seg": "NSE_EQ", "instrument": "EQUITY", "lot": 700},
+    {"name": "INFY", "scrip": 1594, "seg": "NSE_EQ", "instrument": "EQUITY", "lot": 400},
+    {"name": "SBIN", "scrip": 3045, "seg": "NSE_EQ", "instrument": "EQUITY", "lot": 750}
+  ]
+}

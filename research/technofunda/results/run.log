@@ -1,0 +1,8 @@
+G dev {'cagr_pct': np.float64(41.73), 'max_dd_pct': np.float64(-23.23), 'calmar': np.float64(1.797), 'position_win_pct': np.float64(56.0)} nifty {'cagr': np.float64(24.63), 'calmar': np.float64(1.529)} names 25.2
+G 2024_26 {'cagr_pct': np.float64(15.85), 'max_dd_pct': np.float64(-20.98), 'calmar': np.float64(0.755), 'position_win_pct': np.float64(48.9)} nifty {'cagr': np.float64(6.34), 'calmar': np.float64(0.416)} names 48.7
+TF dev {'cagr_pct': np.float64(25.84), 'max_dd_pct': np.float64(-19.1), 'calmar': np.float64(1.353), 'position_win_pct': np.float64(56.1)} nifty {'cagr': np.float64(24.63), 'calmar': np.float64(1.529)} names 6.7
+TF 2024_26 {'cagr_pct': np.float64(17.58), 'max_dd_pct': np.float64(-23.51), 'calmar': np.float64(0.748), 'position_win_pct': np.float64(51.3)} nifty {'cagr': np.float64(6.34), 'calmar': np.float64(0.416)} names 13.7
+TFKN dev {'cagr_pct': np.float64(20.61), 'max_dd_pct': np.float64(-15.98), 'calmar': np.float64(1.29), 'position_win_pct': np.float64(56.2)} nifty {'cagr': np.float64(24.63), 'calmar': np.float64(1.529)} names 5.6
+TFKN 2024_26 {'cagr_pct': np.float64(15.8), 'max_dd_pct': np.float64(-11.31), 'calmar': np.float64(1.397), 'position_win_pct': np.float64(51.8)} nifty {'cagr': np.float64(6.34), 'calmar': np.float64(0.416)} names 9.9
+TFHKN dev {'cagr_pct': np.float64(22.54), 'max_dd_pct': np.float64(-14.26), 'calmar': np.float64(1.581), 'position_win_pct': np.float64(56.9)} nifty {'cagr': np.float64(24.63), 'calmar': np.float64(1.529)} names 7.1
+TFHKN 2024_26 {'cagr_pct': np.float64(8.46), 'max_dd_pct': np.float64(-16.01), 'calmar': np.float64(0.529), 'position_win_pct': np.float64(50.0)} nifty {'cagr': np.float64(6.34), 'calmar': np.float64(0.416)} names 9.4

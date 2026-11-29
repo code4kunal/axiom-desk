@@ -1,0 +1,68 @@
+{
+ "garp_regime": {
+  "cagr_pct": 32.92,
+  "max_dd_pct": -19.84,
+  "dd_peak": "2021-10-27",
+  "dd_trough": "2023-03-10",
+  "calmar": 1.659,
+  "sharpe_rf0": 1.886,
+  "beta": 0.663,
+  "vol_pct": 16.0,
+  "position_win_pct": 56.2,
+  "month_win_pct": 68.3,
+  "roll12m_win_pct": 72.0,
+  "nifty_cagr": 24.63,
+  "gate_pass": false
+ },
+ "garp_half": {
+  "cagr_pct": 26.68,
+  "max_dd_pct": -15.93,
+  "dd_peak": "2022-01-14",
+  "dd_trough": "2022-06-20",
+  "calmar": 1.675,
+  "sharpe_rf0": 2.019,
+  "beta": 0.68,
+  "vol_pct": 12.2,
+  "position_win_pct": 57.9,
+  "month_win_pct": 68.3,
+  "roll12m_win_pct": 72.8,
+  "nifty_cagr": 24.63,
+  "gate_pass": false
+ },
+ "garp_only": {
+  "cagr_pct": 41.73,
+  "max_dd_pct": -23.23,
+  "dd_peak": "2022-01-14",
+  "dd_trough": "2022-06-20",
+  "calmar": 1.797,
+  "sharpe_rf0": 1.88,
+  "beta": 1.003,
+  "vol_pct": 19.9,
+  "position_win_pct": 56.0,
+  "month_win_pct": 68.3,
+  "roll12m_win_pct": 73.8,
+  "nifty_cagr": 24.63,
+  "gate_pass": false
+ },
+ "asset_only": {
+  "cagr_pct": 12.44,
+  "max_dd_pct": -10.82,
+  "dd_peak": "2021-11-15",
+  "dd_trough": "2022-05-13",
+  "calmar": 1.15,
+  "sharpe_rf0": 1.71,
+  "beta": 0.36,
+  "vol_pct": 7.1,
+  "position_win_pct": 66.5,
+  "month_win_pct": 63.4,
+  "roll12m_win_pct": 67.3,
+  "nifty_cagr": 24.63,
+  "gate_pass": false
+ },
+ "regime_months": {
+  "1": 25,
+  "2": 10,
+  "3": 1,
+  "4": 6
+ }
+}

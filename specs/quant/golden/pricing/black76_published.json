@@ -1,0 +1,8 @@
+{
+  "note": "Published Black-76 worked examples. Each value is checked at the precision it was printed with (tolerance = half a unit in the last printed digit).",
+  "cases": [
+    {"source": "Haug, The Complete Guide to Option Pricing Formulas, 2nd ed., options on futures example", "forward": 19, "strike": 19, "t": 0.75, "rate": 0.10, "sigma": 0.28, "is_call": true, "price": 1.7011, "tol": 5e-5},
+    {"source": "Haug, same example; put equals call at the money", "forward": 19, "strike": 19, "t": 0.75, "rate": 0.10, "sigma": 0.28, "is_call": false, "price": 1.7011, "tol": 5e-5},
+    {"source": "Hull, Options, Futures, and Other Derivatives, European futures put example", "forward": 20, "strike": 20, "t": 0.3333333333333333, "rate": 0.09, "sigma": 0.25, "is_call": false, "price": 1.12, "tol": 5e-3}
+  ]
+}

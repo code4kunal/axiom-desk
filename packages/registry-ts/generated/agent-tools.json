@@ -1,5 +1,191 @@
 [
   {
+    "name": "reels_plan",
+    "description": "Dry-run: the exact Instagram API calls a Reel post would make (sends nothing)",
+    "input_schema": {
+      "$defs": {
+        "Slide": {
+          "properties": {
+            "title": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Title"
+            },
+            "image": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "path inside the media folder",
+              "title": "Image"
+            },
+            "text": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Text"
+            }
+          },
+          "title": "Slide",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "slides": {
+          "items": {
+            "$ref": "#/$defs/Slide"
+          },
+          "minItems": 1,
+          "title": "Slides",
+          "type": "array"
+        },
+        "seconds_per_slide": {
+          "default": 3,
+          "title": "Seconds Per Slide",
+          "type": "number"
+        },
+        "caption": {
+          "default": "",
+          "title": "Caption",
+          "type": "string"
+        },
+        "hashtags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Hashtags",
+          "type": "array"
+        },
+        "video_url": {
+          "description": "public https URL of the MP4",
+          "pattern": "^https://",
+          "title": "Video Url",
+          "type": "string"
+        },
+        "share_to_feed": {
+          "default": true,
+          "title": "Share To Feed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "slides",
+        "video_url"
+      ],
+      "title": "PlanInput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "reels_render",
+    "description": "Render a 9:16 Instagram Reel MP4 from slides (title, image, text)",
+    "input_schema": {
+      "$defs": {
+        "Slide": {
+          "properties": {
+            "title": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Title"
+            },
+            "image": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "path inside the media folder",
+              "title": "Image"
+            },
+            "text": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Text"
+            }
+          },
+          "title": "Slide",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "slides": {
+          "items": {
+            "$ref": "#/$defs/Slide"
+          },
+          "minItems": 1,
+          "title": "Slides",
+          "type": "array"
+        },
+        "seconds_per_slide": {
+          "default": 3,
+          "title": "Seconds Per Slide",
+          "type": "number"
+        },
+        "caption": {
+          "default": "",
+          "title": "Caption",
+          "type": "string"
+        },
+        "hashtags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Hashtags",
+          "type": "array"
+        }
+      },
+      "required": [
+        "slides"
+      ],
+      "title": "RenderInput",
+      "type": "object"
+    }
+  },
+  {
     "name": "runs_latest",
     "description": "Latest published run of a kind (for example the current regime)",
     "input_schema": {

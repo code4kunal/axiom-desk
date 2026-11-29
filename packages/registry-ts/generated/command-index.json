@@ -1,5 +1,15 @@
 [
   {
+    "name": "reels_plan",
+    "summary": "Dry-run: the exact Instagram API calls a Reel post would make (sends nothing)",
+    "permission": "read"
+  },
+  {
+    "name": "reels_render",
+    "summary": "Render a 9:16 Instagram Reel MP4 from slides (title, image, text)",
+    "permission": "write_draft"
+  },
+  {
     "name": "runs_latest",
     "summary": "Latest published run of a kind (for example the current regime)",
     "permission": "read"
