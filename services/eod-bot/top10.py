@@ -26,6 +26,7 @@ IST = ZoneInfo("Asia/Kolkata")
 OPEN, CLOSE = dt.time(9, 15), dt.time(15, 30)
 MIN_SESSIONS = 300  # backtest.main loads symbols with >= 300 sessions; RS and breadth use those
 OR_MINUTES = 5  # strong start reads the first 5-minute candle, as `bot.py strongstart` does
+MAX_STOP = 0.08  # wider stops: EP/GARP setups 3-8% wide made +0.6%/trade, 1% risk sizes them
 
 
 def latest_batch(db: Path = store.DB) -> pd.DataFrame:
@@ -72,8 +73,28 @@ def timing_at(nifty: pd.DataFrame, close: pd.DataFrame, date: str) -> dict[str, 
     return {**row, "ok": ok, "asof": str(ix.index[-1])}
 
 
+def select(batch: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Only setups with an edge in the backtest: episodic pivots, or GARP stocks (garp.as_of
+    sets `garp`), and a stop no wider than MAX_STOP below the entry. Returns kept rows + counts."""
+    b = batch if "garp" in batch else batch.assign(garp=False)
+    edge = b["screener"].isin(strategies.EP) | b["garp"].eq(True)
+    keep = edge & batch["stop"].ge(batch["entry"] * (1 - MAX_STOP))
+    counts = {"batch": len(batch), "edge": int(edge.sum()), "kept": int(keep.sum())}
+    return batch[keep.to_numpy()], counts
+
+
+def pct(x: Any) -> str:
+    return "n/a" if pd.isna(x) else f"{100 * x:+.0f}%"
+
+
 def reason(r: Mapping[str, Any]) -> str:
-    tier = "episodic pivot" if r["ep"] else "no EP today; this screener has no positive net R"
+    if r["ep"]:
+        tier = "episodic pivot"
+    elif r.get("garp") is True:
+        tier = (f"GARP: net income {pct(r['ni_g'])}, revenue {pct(r['rev_g'])}"
+                f" (FY {r['fy_end']}), PEG {r['peg']:.1f}")  # fmt: skip
+    else:
+        tier = "no EP today; this screener has no positive net R"
     rs = (
         "RS n/a"
         if pd.isna(r["rs"])

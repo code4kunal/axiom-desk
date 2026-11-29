@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import garp
 import learn
 import pandas as pd
 import ranker
@@ -34,6 +35,7 @@ FILES = {
 UI = HERE / "ui"
 WATCHLIST = HERE / "watchlist.db"
 FUNDAMENTALS = HERE / "fundamentals.csv"  # fundamentals.py's value check, a dated snapshot
+GARP_RAW = garp.RAW  # garp.py fetch: yearly statements, read point in time
 _cache: dict[str, tuple[float, pd.DataFrame]] = {}
 
 app = FastAPI(title="swing journal", docs_url="/api/docs")
@@ -332,6 +334,7 @@ def now() -> dt.datetime:
 
 LEVELS = ["rank", "symbol", "screener", "side", "entry", "stop", "target", "status", "note"]
 RS_COLS = ["rs", "rs_5", "rs_21", "rs_rank", "confluence", "ep", "also", "reason", "value"]
+GARP_COLS = ["garp", "ni_g", "rev_g", "roe", "peg", "fy_end"]
 
 
 @app.get("/api/top10")
@@ -360,18 +363,30 @@ def top10_list() -> dict[str, Any]:
     close = close[[s for s in close.columns if s in keep]].sort_index()
     nifty = parquet("nifty", "select * from {src} where date <= ? order by date", [asof])
     h = frame("hits")
-    ranked = top10.rank(b.assign(signal=asof), h, top10.rs_at(close, asof))
+    b = b.assign(signal=asof, close=b["symbol"].map(close.iloc[-1]))
+    years = garp.load(GARP_RAW)
+    b = garp.as_of(b, years) if years is not None else b.assign(garp=False)
+    picked, counts = top10.select(b)
+    ranked = top10.rank(picked, h, top10.rs_at(close, asof))
     value = pd.Series([vals.get(s) for s in ranked["symbol"]], index=ranked.index, dtype=object)
     ranked = ranked.assign(value=value)
+    for c in GARP_COLS:  # absent when garp_raw.csv is missing
+        if c not in ranked:
+            ranked[c] = None
     return {
         **out,
         "for_date": for_date,
         "asof": asof,
         "timing": {**top10.timing_at(nifty, close, asof), "funds_excluded": lists is not None},
         "ep_in_batch": int(b["screener"].isin(strategies.EP).sum()),
-        "rows": records(ranked[LEVELS + RS_COLS]),
-        "tv": top10.tv_watchlist(ranked["symbol"]),
+        "filter": {**counts, "max_stop": top10.MAX_STOP, "garp_asof": mtime_date(GARP_RAW)},
+        "rows": records(ranked[LEVELS + RS_COLS + GARP_COLS]) if len(ranked) else [],
+        "tv": top10.tv_watchlist(ranked["symbol"]) if len(ranked) else "",
     }
+
+
+def mtime_date(p: Path) -> str | None:
+    return dt.date.fromtimestamp(p.stat().st_mtime).isoformat() if p.exists() else None
 
 
 # One poll's state per process: rows advance through core.step across polls, like the watcher.
