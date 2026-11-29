@@ -5,7 +5,7 @@ const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   devIndicators: false,
-  rewrites: async () => [{ source: "/api/:path*", destination: "http://127.0.0.1:8765/api/:path*" }],
+  rewrites: async () => [{ source: "/api/:path*", destination: `${process.env.JOURNAL_API ?? "http://127.0.0.1:8765"}/api/:path*` }],
 };
 
 export default config;

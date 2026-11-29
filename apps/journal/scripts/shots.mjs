@@ -4,13 +4,14 @@
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 
-const base = "http://localhost:3100";
+const base = process.env.JOURNAL_URL ?? "http://localhost:3100";
 const trades = await (await fetch(`${base}/api/trades?mode=3r`)).json();
 const t = trades.find((x) => !x.open) ?? trades[0];
 const routes = {
   ledger: "/",
   screener: "/screener",
   trades: "/trades",
+  live: "/live",
   ...(t ? { trade: `/trade/${encodeURIComponent(t.symbol)}/${t.screener}/${t.mode}/${t.signal}`, day: `/day/${t.fill}`, symbol: `/symbol/${encodeURIComponent(t.symbol)}` } : {}),
 };
 const browser = await chromium.launch();
