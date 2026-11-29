@@ -241,3 +241,79 @@ def test_pending_sells_counts_working_sell_orders_only() -> None:
 
     rows = [row("SELL", "PENDING", 40), row("SELL", "TRADED", 60), row("BUY", "PENDING", 5)]
     assert live.pending_sells(rows) == {"ABC": 40}
+
+
+# 10. Review fixes (cc9e36d review, 2026-11-29)
+def sell(qty: int, px: float, tid: str, day: str = "2026-11-10") -> live.Fill:
+    return live.Fill(trade_id=tid, order_id="O" + tid, symbol="ABC", security_id="1", side="SELL",
+                     qty=qty, price=px, ts=f"{day} 10:00:00", tag="")  # fmt: skip
+
+
+def test_half_exit_by_the_oco_frees_the_rest_for_a_single_stop() -> None:
+    con = db()
+    p = managed(con, gtt_id="G1", gtt_last_set='{"trigger": 95.0, "qty": 100}')
+    live.reconcile(con, {"ABC": (50, "1")}, [sell(50, 110.0, "T1")], "2026-11-10")
+    live.check_gtts(con, {})  # the OCO was used up by the target leg
+    q = live.position(con, p["id"])
+    assert (q["state"], q["gtt_id"], q["half_done"]) == ("managed", None, 1)
+    acts = live.plan_actions(q, {"stop": 100.0, "half_done": True, "exit_why": None},
+                             last_close=112.0, pending_sell=0)  # fmt: skip
+    assert [a["kind"] for a in acts] == ["place_gtt"]
+    assert (acts[0]["payload"]["order_flag"], acts[0]["payload"]["quantity"]) == ("SINGLE", 50)
+
+
+def test_gtt_gone_with_no_sell_is_still_an_override() -> None:
+    con = db()
+    p = managed(con, gtt_id="G1", gtt_last_set='{"trigger": 95.0, "qty": 100}')
+    assert live.check_gtts(con, {}) and live.position(con, p["id"])["state"] == "override"
+
+
+def test_gtt_is_resized_when_shares_were_sold_by_hand() -> None:
+    con = db()
+    p = managed(con, gtt_id="G1", gtt_last_set='{"trigger": 95.0, "qty": 100}')
+    live.reconcile(con, {"ABC": (50, "1")}, [sell(50, 104.0, "T1")], "2026-11-10")
+    acts = live.plan_actions(live.position(con, p["id"]),
+                             {"stop": 95.0, "half_done": True, "exit_why": None},
+                             last_close=103.0, pending_sell=0)  # fmt: skip
+    assert [a["kind"] for a in acts] == ["modify_gtt"]
+    assert (acts[0]["payload"]["quantity"], acts[0]["payload"]["trigger_price"]) == (50, 95.0)
+
+
+def test_realised_r_is_quantity_weighted_over_every_sell() -> None:
+    con = db()
+    p = managed(con)
+    live.reconcile(con, {"ABC": (70, "1")}, [sell(30, 110.0, "T1")], "2026-11-10")
+    live.reconcile(con, {}, [sell(70, 95.0, "T2", "2026-11-11")], "2026-11-11")
+    q = live.position(con, p["id"])
+    assert q["state"] == "closed"
+    assert q["exit_avg"] == pytest.approx(99.5)  # (30*110 + 70*95) / 100
+    assert q["r_realised"] == pytest.approx(-0.1)  # (30*10 - 70*5) / (5*100)
+
+
+def test_override_position_closes_when_sold_and_a_new_buy_is_tracked() -> None:
+    con = db()
+    p = managed(con, state="override")
+    live.reconcile(con, {}, [sell(100, 99.0, "T1", "2026-11-12")], "2026-11-12")
+    assert live.position(con, p["id"])["state"] == "closed"
+    buy = live.Fill(trade_id="T2", order_id="O2", symbol="ABC", security_id="1", side="BUY",
+                    qty=20, price=120.0, ts="2026-11-20 10:00:00", tag="")  # fmt: skip
+    live.reconcile(con, {"ABC": (20, "1")}, [buy], "2026-11-20")
+    rows = [(r["state"], r["qty"], r["avg_price"]) for r in live.open_positions(con)]
+    assert rows == [("unmanaged", 20, 120.0)]
+
+
+def test_alerts_do_not_count_against_max_sends(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DHAN_LIVE", raising=False)
+    one: live.Action = {"kind": "alert", "position_id": 1, "payload": {"reason": "x"}}
+    acts = [one] * (live.MAX_SENDS + 5)
+    assert live.send(db(), NoOrders(), acts, live_flag=False) == ["logged"] * len(acts)
+
+
+def test_a_gtt_we_did_not_set_counts_as_a_pending_sell() -> None:
+    con = db()
+    managed(con, gtt_id="G1", gtt_last_set='{"trigger": 95.0, "qty": 100}')  # ours
+    managed(con, symbol="XYZ", security_id="2", opened="2026-11-03")  # re-adopted, old GTT live
+    gtts = {"G1": {"symbol": "ABC", "trigger": 95.0, "qty": 100, "status": "PENDING"},
+            "G7": {"symbol": "XYZ", "trigger": 40.0, "qty": 30, "status": "PENDING"},
+            "G8": {"symbol": "XYZ", "trigger": 41.0, "qty": 30, "status": "TRIGGERED"}}  # fmt: skip
+    assert live.foreign_gtt_qty(con, gtts) == {"XYZ": 30}

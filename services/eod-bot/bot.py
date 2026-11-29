@@ -40,7 +40,13 @@ def live_cmd(args: argparse.Namespace) -> None:
             )
     else:
         reads = live.HttpReads()
-        pending = live.pending_sells(reads.get("/orders")) if dhan_io.has_creds() else {}
+        pending: dict[str, int] = {}
+        if dhan_io.has_creds():  # working sells + GTTs we did not set: never stack a second sell
+            pending = live.pending_sells(reads.get("/orders"))
+            for sym, q in live.foreign_gtt_qty(
+                con, live.parse_gtts(reads.get("/forever/orders"))
+            ).items():
+                pending[sym] = pending.get(sym, 0) + q
         dh = dhan_io.client()[0] if dhan_io.is_live(args.live) else None
         eod = duckdb.connect(str(nse_eod.DB), read_only=True)  # never holds the writer lock
         notify.send("\n".join(live.manage(con, eod, args.live, today, dh, pending)))

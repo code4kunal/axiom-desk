@@ -32,6 +32,7 @@ MAX_DEFAULT_SL = 0.08  # manual buy with no stop given: fill-day low, but at mos
 LIMIT_BUFFER = 0.005  # stop-limit price this far under the trigger
 MAX_SENDS = 20  # per run; more means something is wrong
 WORKING = ("PENDING", "TRANSIT", "PART_TRADED")  # UNVERIFIED order book statuses
+GTT_DONE = ("TRADED", "TRIGGERED", "CANCELLED", "EXPIRED", "REJECTED")  # UNVERIFIED GTT statuses
 BASE = "https://api.dhan.co/v2"  # = dhanhq.dhan_http.DhanHTTP.API_BASE_URL (2.2.0)
 
 # Dhan response field names. UNVERIFIED: docs site is JS-only and the account had no rows on
@@ -232,23 +233,23 @@ def reconcile(
                 f"set a stop with `bot.py adopt {sym} --stop <price>`"
             )
             continue
-        if p["state"] == "override" or qty == p["qty"]:
+        if qty == p["qty"]:
             continue
         sold = sum(f.qty for f in sells)
+        if qty == 0 and (sold or p["state"] == "override"):  # out, whoever was managing it
+            ex, n = _sold(con, p)
+            risk = p["avg_price"] - (p["init_stop"] or p["avg_price"])
+            r = (ex - p["avg_price"]) / risk if risk > 0 and n else None
+            update(con, p["id"], qty=0, state="closed", closed=today, exit_avg=ex or None,
+                   r_realised=r)  # fmt: skip
+            alerts.append(f"CLOSED {sym} @ {ex:.2f}" + (f" = {r:+.2f}R" if r is not None else ""))
+            continue
+        if p["state"] == "override":
+            continue
         if qty < p["qty"] and sold:
-            sold_avg = sum(f.qty * f.price for f in sells) / sold
-            if qty == 0:
-                risk = p["avg_price"] - (p["init_stop"] or p["avg_price"])
-                prior = p["exit_avg"]  # a half sold earlier
-                ex = sold_avg if prior is None else (prior + sold_avg) / 2
-                r = (ex - p["avg_price"]) / risk if risk > 0 else None
-                update(con, p["id"], qty=0, state="closed", closed=today, exit_avg=ex, r_realised=r)
-                alerts.append(
-                    f"CLOSED {sym} @ {ex:.2f}" + (f" = {r:+.2f}R" if r is not None else "")
-                )
-            else:
-                update(con, p["id"], qty=qty, exit_avg=sold_avg, half_done=1)
-                alerts.append(f"PARTIAL {sym}: sold {sold} @ {sold_avg:.2f}, {qty} left")
+            px = sum(f.qty * f.price for f in sells) / sold
+            update(con, p["id"], qty=qty, exit_avg=_sold(con, p)[0], half_done=1)
+            alerts.append(f"PARTIAL {sym}: sold {sold} @ {px:.2f}, {qty} left")
         elif qty > p["qty"] and not buys and _bonus(p["qty"], qty):
             k = p["qty"] / qty  # 1:1 bonus -> 0.5: every price scales down by it
             update(
@@ -272,6 +273,16 @@ def reconcile(
             update(con, p["id"], state="override")
             alerts.append(f"OVERRIDE {sym}: qty {p['qty']} -> {qty} with no matching trade")
     return alerts
+
+
+def _sold(con: sqlite3.Connection, p: Position) -> tuple[float, int]:
+    """Qty-weighted average of every SELL fill since the position opened, and the qty sold."""
+    v, n = con.execute(
+        "select coalesce(sum(qty * price), 0), coalesce(sum(qty), 0) from fills "
+        "where symbol = ? and side = 'SELL' and ts >= ?",
+        (p["symbol"], p["opened"]),
+    ).fetchone()
+    return (float(v) / int(n) if n else 0.0), int(n)
 
 
 def _bonus(before: int, after: int) -> bool:
@@ -311,21 +322,54 @@ def sync(con: sqlite3.Connection, reads: HttpReads, today: str) -> list[str]:
         return [f"Dhan unreachable, positions unchanged: {type(e).__name__}"]
     except dhan_io.DhanError as e:
         return [f"Dhan refused a read, positions unchanged: {e}"]
-    alerts = reconcile(con, held, fills, today)
-    live_gtts = {
+    return reconcile(con, held, fills, today) + check_gtts(con, parse_gtts(gtts))
+
+
+def parse_gtts(rows: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {
         str(g.get(F["order_id"])): {
+            "symbol": str(g.get(F["sym"])),
             "trigger": float(g.get(F["trigger"]) or 0),
             "qty": int(g.get(F["qty"]) or 0),
             "status": str(g.get(F["status"])),
         }
-        for g in gtts
+        for g in rows
     }
+
+
+def check_gtts(con: sqlite3.Connection, live_gtts: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """After reconcile: a GTT gone because its own leg sold shares frees the position for a new
+    stop; any other difference from what we last set is a human edit (override)."""
+    alerts: list[str] = []
     for p in open_positions(con):
-        why = drift(p, live_gtts) if p["state"] == "managed" and p["gtt_id"] else None
+        if p["state"] != "managed" or not p["gtt_id"]:
+            continue
+        g = live_gtts.get(p["gtt_id"])
+        last_qty = int(json.loads(p["gtt_last_set"] or "{}").get("qty", 0))
+        if (g is None or g["status"] in GTT_DONE) and p["qty"] < last_qty:
+            update(con, p["id"], gtt_id=None, gtt_last_set=None)
+            alerts.append(
+                f"{p['symbol']}: GTT {p['gtt_id']} filled; new stop for {p['qty']} at EOD"
+            )
+            continue
+        why = drift(p, live_gtts)
         if why:
             update(con, p["id"], state="override")
             alerts.append(f"OVERRIDE {p['symbol']}: {why}. Manager stopped; re-adopt to resume")
     return alerts
+
+
+def foreign_gtt_qty(
+    con: sqlite3.Connection, live_gtts: Mapping[str, Mapping[str, Any]]
+) -> dict[str, int]:
+    """Active GTT sell qty per symbol that is not the GTT we track (a human's, or one left over
+    from before a re-adopt). manage() treats it as a pending sell, so it never adds a second."""
+    ours = {p["gtt_id"] for p in open_positions(con) if p["gtt_id"]}
+    out: dict[str, int] = {}
+    for gid, g in live_gtts.items():
+        if gid not in ours and g["status"] not in GTT_DONE:
+            out[g["symbol"]] = out.get(g["symbol"], 0) + int(g["qty"])
+    return out
 
 
 def drift(p: Position, live_gtts: Mapping[str, Mapping[str, Any]]) -> str | None:
@@ -437,8 +481,10 @@ def plan_actions(
         build = gtt_single if want["half_done"] else gtt_oco
         pay = build(p, max(stop, live_stop), p["avg_price"] + bt.PARTIAL_R * risk, tick)
         return [{"kind": "place_gtt", "position_id": pid, "payload": pay}]
-    if stop > live_stop + tick / 2:  # ratchet: up only
-        return [{"kind": "modify_gtt", "position_id": pid, "payload": gtt_modify(p, stop, 0, tick)}]
+    gtt_qty = int(json.loads(p["gtt_last_set"] or "{}").get("qty", p["qty"]))
+    if stop > live_stop + tick / 2 or gtt_qty != p["qty"]:  # ratchet up, or resize to held
+        pay = gtt_modify(p, max(stop, live_stop), 0, tick)
+        return [{"kind": "modify_gtt", "position_id": pid, "payload": pay}]
     return []
 
 
@@ -447,8 +493,9 @@ def plan_actions(
 
 def send(con: sqlite3.Connection, dh: Any, actions: Sequence[Action], live_flag: bool) -> list[str]:
     """Log every action; call Dhan only when live. Returns one status per action."""
-    if len(actions) > MAX_SENDS:
-        raise RuntimeError(f"{len(actions)} actions > MAX_SENDS {MAX_SENDS}: refusing the run")
+    n = sum(a["kind"] != "alert" for a in actions)
+    if n > MAX_SENDS:
+        raise RuntimeError(f"{n} order actions > MAX_SENDS {MAX_SENDS}: refusing the run")
     mode = "live" if dhan_io.is_live(live_flag) else "paper"
     out: list[str] = []
     for a in actions:
