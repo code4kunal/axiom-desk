@@ -36,8 +36,10 @@ def yearly(raw: pd.DataFrame) -> pd.DataFrame:
     d = raw.dropna(subset=["revenue", "ni"]).sort_values(["symbol", "fy_end"]).copy()
     g = d.groupby("symbol")
     prev_ni, prev_rev = g["ni"].shift(1), g["revenue"].shift(1)
-    d["ni_g"] = (d["ni"] / prev_ni - 1).where(prev_ni > 0)
-    d["rev_g"] = (d["revenue"] / prev_rev - 1).where(prev_rev > 0)
+    fy = pd.to_datetime(d["fy_end"])
+    yoy = (fy - fy.groupby(d["symbol"]).shift(1)).dt.days.between(300, 430)  # no skipped year
+    d["ni_g"] = (d["ni"] / prev_ni - 1).where((prev_ni > 0) & yoy)
+    d["rev_g"] = (d["revenue"] / prev_rev - 1).where((prev_rev > 0) & yoy)
     d["roe"] = (d["ni"] / d["equity"]).where(d["equity"] > 0)
     d["shares_now"] = g["shares"].transform("last")  # latest count = adjusted-price basis
     d["known"] = pd.to_datetime(d["fy_end"]) + pd.Timedelta(days=LAG_DAYS)

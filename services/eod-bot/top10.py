@@ -78,7 +78,7 @@ def select(batch: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
     sets `garp`), and a stop no wider than MAX_STOP below the entry. Returns kept rows + counts."""
     b = batch if "garp" in batch else batch.assign(garp=False)
     edge = b["screener"].isin(strategies.EP) | b["garp"].eq(True)
-    keep = edge & batch["stop"].ge(batch["entry"] * (1 - MAX_STOP))
+    keep = edge & (batch["stop"] - batch["entry"]).abs().le(batch["entry"] * MAX_STOP)  # long+short
     counts = {"batch": len(batch), "edge": int(edge.sum()), "kept": int(keep.sum())}
     return batch[keep.to_numpy()], counts
 

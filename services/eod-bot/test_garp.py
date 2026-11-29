@@ -40,3 +40,12 @@ def test_garp_needs_growth_a_fair_peg_and_size(years: pd.DataFrame) -> None:
     assert not garp.as_of(rows(104.0, "2024-05-30"), big).loc[0, "garp"]  # P/E 80, PEG 2.7
     slow = big.assign(rev_g=0.10)
     assert not garp.as_of(rows(26.0, "2024-05-30"), slow).loc[0, "garp"]  # revenue +10%
+
+
+def test_growth_across_a_missing_year_is_unknown() -> None:
+    raw = pd.DataFrame({
+        "symbol": "X", "fy_end": ["2022-03-31", "2023-03-31", "2024-03-31"],
+        "revenue": [100.0, float("nan"), 140.0], "ni": [10.0, 11.0, 14.0],
+        "shares": 10.0, "equity": 50.0})  # fmt: skip
+    y = garp.yearly(raw)  # FY23 has no revenue: FY24 vs FY22 is two years, not YoY
+    assert y.loc[y["fy_end"] == "2024-03-31", "rev_g"].isna().all()

@@ -399,3 +399,10 @@ def test_watchlist_is_opened_read_only(tmp_path: Path) -> None:
     with pytest.raises(sqlite3.OperationalError):
         ro = sqlite3.connect(f"file:{tmp_path / 'watchlist.db'}?mode=ro", uri=True)
         ro.execute("delete from setups")
+
+
+def test_select_checks_stop_width_on_shorts_too() -> None:
+    b = pd.DataFrame({"screener": "qm_episodic_pivot", "side": ["long", "short", "short"],
+                      "entry": 100.0, "stop": [95.0, 120.0, 105.0]})  # fmt: skip
+    kept, counts = top10.select(b)
+    assert list(kept["stop"]) == [95.0, 105.0] and counts["kept"] == 2  # 20% short stop dropped
