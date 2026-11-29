@@ -175,9 +175,12 @@ export function setTheme(t: "light" | "dark") {
 export type TopRow = {
   rank: number; symbol: string; screener: string; side: string; entry: number; stop: number; target: number; status: string; note: string | null;
   rs: number | null; rs_5: number | null; rs_21: number | null; rs_rank: number | null; confluence: number; ep: boolean; also: string[]; reason: string;
+  value: Value | null;
 };
+// fundamentals.py's value check: EPS at a peak and P/E, P/B under their own ~4-year median. A dated snapshot, never backtested.
+export type Value = { ok: boolean; pe_now: number | null; pe_median: number | null; pb_now: number | null; pb_median: number | null; eps_at_peak: boolean };
 export type Timing = { ok: boolean | null; why?: string; asof?: string; nifty_ext50?: number; nifty_sma20_up?: number; t2108?: number; funds_excluded?: boolean };
-export type Top10 = { source: string; batch: number; for_date: string | null; asof: string | null; timing: Timing | null; ep_in_batch: number; rows: TopRow[]; tv: string };
+export type Top10 = { source: string; batch: number; for_date: string | null; asof: string | null; timing: Timing | null; ep_in_batch: number; rows: TopRow[]; tv: string; value_asof: string | null };
 export type Leg = { symbol: string; entry: number; stop: number; target: number; status: string; ltp?: number };
 export type LiveRow = { symbol: string; ltp: number | null; buy_stop: Leg; strong_start: { ok: boolean; reason: string; row?: Leg | null } | null };
 export type TopLive = { state: "open" | "closed" | "stale" | "no_creds" | "error" | "empty"; for_date: string | null; polled: string; error?: string; rows: LiveRow[] };

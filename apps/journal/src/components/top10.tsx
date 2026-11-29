@@ -4,7 +4,7 @@ import { Stamp, SymbolLink } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Cmd, Empty, ErrorState, Section, Skeleton } from "@/components/ui/state";
 import { Table, Td, Th } from "@/components/ui/table";
-import { type LiveRow, type Timing, type Top10, type TopLive, useApi } from "@/lib/api";
+import { type LiveRow, type Timing, type Top10, type TopLive, type Value, useApi } from "@/lib/api";
 import { DASH, fmtPct, fmtPx, fmtRank } from "@/lib/fmt";
 
 const POLL_MS = 30_000;
@@ -70,6 +70,20 @@ function StrongStart({ r, open }: { r: LiveRow | undefined; open: boolean }) {
   return <Leg leg={ss.row} label="Strong start" levels />;
 }
 
+const x1 = (n: number | null) => (n == null ? DASH : n.toFixed(1));
+
+// The word carries the verdict; numbers say why. Unknown is never shown as a pass.
+function ValueCell({ v }: { v: Value | null }) {
+  if (!v) return <span className="text-caption text-ink-dim">not fetched</span>;
+  const why = `P/E ${x1(v.pe_now)} vs own median ${x1(v.pe_median)} · P/B ${x1(v.pb_now)} vs ${x1(v.pb_median)} · EPS ${v.eps_at_peak ? "at" : "below"} its peak`;
+  return (
+    <span className="whitespace-nowrap" title={why}>
+      <Stamp tone={v.ok ? "text-c-up" : "text-ink-dim"}>{v.ok ? "value" : "rich"}</Stamp>{" "}
+      <span className="num ml-1 text-caption text-ink-dim">P/E {v.pe_now == null ? DASH : Math.round(v.pe_now)}/{v.pe_median == null ? DASH : Math.round(v.pe_median)}</span>
+    </span>
+  );
+}
+
 function exportTxt(tv: string, date: string) {
   const url = URL.createObjectURL(new Blob([tv + "\n"], { type: "text/plain" }));
   const a = Object.assign(document.createElement("a"), { href: url, download: `top10-${date}.txt` });
@@ -122,7 +136,7 @@ export function Top10Section({ n }: { n: string }) {
           </div>
           <Table aria-label={`Top 10 setups for ${d.for_date}`}>
             <thead>
-              <tr><Th>Symbol</Th><Th>Buy-stop</Th><Th num>LTP</Th><Th>Strong start</Th><Th num>Entry</Th><Th num>Stop</Th><Th num>Target</Th><Th num>Risk</Th><Th num>RS</Th><Th num>Agree</Th><Th>Screener</Th><Th>Why it is here</Th></tr>
+              <tr><Th>Symbol</Th><Th>Buy-stop</Th><Th num>LTP</Th><Th>Strong start</Th><Th num>Entry</Th><Th num>Stop</Th><Th num>Target</Th><Th num>Risk</Th><Th num>RS</Th><Th num>Agree</Th><Th>Value</Th><Th>Screener</Th><Th>Why it is here</Th></tr>
             </thead>
             <tbody>
               {d.rows.map((r) => {
@@ -139,6 +153,7 @@ export function Top10Section({ n }: { n: string }) {
                     <Td num>{fmtPct(1 - r.stop / r.entry)}</Td>
                     <Td num title={`1w ${fmtRank(r.rs_5)} · 1m ${fmtRank(r.rs_21)} · 3m ${fmtRank(r.rs_rank)}`}>{fmtRank(r.rs)}</Td>
                     <Td num>{r.confluence}</Td>
+                    <Td><ValueCell v={r.value} /></Td>
                     <Td>{r.ep ? <Stamp tone="text-c-magnet" title="Episodic pivot: positive net R in the backtest">EP</Stamp> : null} <span className="num">{r.screener}</span></Td>
                     <Td className="min-w-[64ch] whitespace-normal text-caption text-ink-dim">{r.reason}</Td>
                   </tr>
@@ -148,6 +163,7 @@ export function Top10Section({ n }: { n: string }) {
           </Table>
           <p className="mt-2 max-w-[75ch] whitespace-normal text-caption text-ink-dim">
             Buy-stop: triggered once LTP reaches the entry, as <Cmd>bot.py watch</Cmd> does. Strong start: after the first 5-minute candle, a minor gap up, a green candle and high relative volume move the entry to that candle&apos;s high (<Cmd>bot.py strongstart</Cmd>). Both are read-only; this page places no orders.
+            {" "}Value: <Cmd>fundamentals.py</Cmd> snapshot{d.value_asof ? ` of ${d.value_asof}` : ""}. &quot;value&quot; = EPS at its peak and P/E, P/B under the stock&apos;s own ~4-year median; &quot;rich&quot; = not all three. Never backtested, so information only.
           </p>
         </>
       )}

@@ -176,6 +176,9 @@ def api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(ja, "UI", ui)
     monkeypatch.setattr(ja, "WATCHLIST", tmp_path / "watchlist.db")
     monkeypatch.setattr(
+        ja, "FUNDAMENTALS", tmp_path / "fundamentals.csv"
+    )  # absent unless a test writes it
+    monkeypatch.setattr(
         ja, "FILES", {k: tmp_path / f"{k}.csv" for k in ("hits", "trades", "intraday")}
     )
     monkeypatch.setattr(ja, "_cache", {})
@@ -193,6 +196,27 @@ def test_top10_lists_the_latest_batch_with_levels_switch_and_tv_string(api: Test
     assert d["tv"] == "NSE:M_M,NSE:TCS"
     assert d["timing"]["ok"] is True and d["timing"]["funds_excluded"] is True
     assert d["timing"]["t2108"] == pytest.approx(100.0)  # NIFTYBEES (falling) left out
+
+
+def test_top10_rows_carry_the_value_check_or_none(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """fundamentals.csv (fundamentals.py): EPS at a peak and P/E, P/B under their own median."""
+    f = tmp_path / "fundamentals.csv"
+    pd.DataFrame(
+        [{"symbol": "M&M", "pe_now": 20.0, "pe_median": 25.0, "pb_now": 3.0, "pb_median": 4.0,
+          "eps_at_peak": True, "pe_below_median": True, "pb_below_median": True, "ok": True}]
+    ).to_csv(f, index=False)  # fmt: skip
+    monkeypatch.setattr(ja, "FUNDAMENTALS", f)
+    d = api.get("/api/top10").json()
+    by = {r["symbol"]: r["value"] for r in d["rows"]}
+    assert by["M&M"] == {"ok": True, "pe_now": 20.0, "pe_median": 25.0, "pb_now": 3.0,
+                         "pb_median": 4.0, "eps_at_peak": True}  # fmt: skip
+    assert by["TCS"] is None  # not fetched: unknown, never a pass
+    assert d["value_asof"] is not None
+    f.unlink()
+    d = api.get("/api/top10").json()
+    assert d["value_asof"] is None and all(r["value"] is None for r in d["rows"])
 
 
 def test_top10_with_no_watchlist_is_empty_not_an_error(api: TestClient, tmp_path: Path) -> None:
