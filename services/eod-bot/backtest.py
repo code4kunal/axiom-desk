@@ -20,6 +20,7 @@ import nse_eod
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
+import ranker
 import yaml
 
 FloatArray = npt.NDArray[np.float64]
@@ -360,9 +361,7 @@ def main(argv: list[str] | None = None) -> None:
     last = max(g["date"].iloc[-1] for g in data.values())
     start = (pd.Timestamp(last) - pd.DateOffset(years=a.years)).date().isoformat()
     close = pd.DataFrame({s: g.set_index("date")["close"] for s, g in data.items()}).sort_index()
-    # return percentile vs all stocks over 3 months (rs_rank), 1 month, 1 week
-    rs = {k: (close / close.shift(n) - 1).rank(axis=1, pct=True)
-          for k, n in (("rs_rank", 63), ("rs_21", 21), ("rs_5", 5))}  # fmt: skip
+    rs = ranker.rs(close)
     jobs = [(s, g, scs, start, {k: r[s].reindex(g["date"]).to_numpy() for k, r in rs.items()})
             for s, g in data.items()]  # fmt: skip
     with get_context("spawn").Pool() as pool:  # fork deadlocks on duckdb's thread pool

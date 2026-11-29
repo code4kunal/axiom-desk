@@ -170,3 +170,14 @@ export function setTheme(t: "light" | "dark") {
     // Storage blocked: the choice lasts for this page only.
   }
 }
+
+// /api/top10 and /api/top10/live (journal_api.py; top10.py holds the rules).
+export type TopRow = {
+  rank: number; symbol: string; screener: string; side: string; entry: number; stop: number; target: number; status: string; note: string | null;
+  rs: number | null; rs_5: number | null; rs_21: number | null; rs_rank: number | null; confluence: number; ep: boolean; also: string[]; reason: string;
+};
+export type Timing = { ok: boolean | null; why?: string; asof?: string; nifty_ext50?: number; nifty_sma20_up?: number; t2108?: number; funds_excluded?: boolean };
+export type Top10 = { source: string; batch: number; for_date: string | null; asof: string | null; timing: Timing | null; ep_in_batch: number; rows: TopRow[]; tv: string };
+export type Leg = { symbol: string; entry: number; stop: number; target: number; status: string; ltp?: number };
+export type LiveRow = { symbol: string; ltp: number | null; buy_stop: Leg; strong_start: { ok: boolean; reason: string; row?: Leg | null } | null };
+export type TopLive = { state: "open" | "closed" | "stale" | "no_creds" | "error" | "empty"; for_date: string | null; polled: string; error?: string; rows: LiveRow[] };

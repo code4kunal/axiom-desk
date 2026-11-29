@@ -4,7 +4,7 @@
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 
-const base = "http://localhost:3100";
+const base = process.env.JOURNAL_URL ?? "http://localhost:3100";
 const trades = await (await fetch(`${base}/api/trades?mode=3r`)).json();
 const t = trades.find((x) => !x.open) ?? trades[0];
 const routes = {

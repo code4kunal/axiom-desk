@@ -4,7 +4,7 @@
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 
-const base = "http://localhost:3100";
+const base = process.env.JOURNAL_URL ?? "http://localhost:3100";
 const trades = (await (await fetch(`${base}/api/trades?mode=3r`)).json()).slice(0, 12);
 const dates = [...new Set(trades.map((t) => t.signal))].sort();
 const hitsOn = (d) => trades.filter((t) => t.signal === d).map((t, i) => ({ ...t, date: d, close: t.entry * 0.99, target: t.entry + 3 * (t.entry - t.stop), "3r_status": "filled", trail_status: "no fill / cancelled", confluence: i === 0 ? 2 : 1 }));
@@ -13,6 +13,8 @@ for (const [width, theme] of [[375, "light"], [768, "dark"], [1280, "light"], [1
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme });
   await ctx.addInitScript((t) => localStorage.setItem("journal-theme", t), theme);
   const page = await ctx.newPage();
+  // The top-10 section has its own table and checks (ui-check.mjs); empty it so the row counts below see only hits.
+  await page.route("**/api/top10*", (r) => r.fulfill({ json: { source: "watchlist.db", batch: 0, for_date: null, asof: null, timing: null, ep_in_batch: 0, rows: [], tv: "" } }));
   await page.route("**/api/days*", (r) => r.fulfill({ json: dates.map((date) => ({ date, hits: hitsOn(date).length, screeners: 1, entered: 0, exited: 0, net_r: 0 })) }));
   await page.route("**/api/day/*", (r) => { const date = new URL(r.request().url()).pathname.split("/").pop(); return r.fulfill({ json: { date, hits: hitsOn(date), entered: [], exited: [], holding: [], intraday: [] } }); });
   await page.goto(`${base}/screener`, { waitUntil: "networkidle" });
