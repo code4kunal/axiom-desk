@@ -36,6 +36,10 @@ NSE_EQ, BUY, LIMIT, CNC = "NSE_EQ", "BUY", "LIMIT", "CNC"
 HIST_SLEEP = 0.25  # UNVERIFIED: Dhan data API rate limit
 ORDER_SLEEP = 0.2  # SEBI retail algo: stay well under 10 orders/sec
 TAG = "swing"  # correlationId prefix; setup id follows
+KILL = Path.home() / ".swing" / "KILL"  # touch it to stop every live send (entries and GTTs)
+# shortcut: fixed caps, not config; move to config.yaml when capital or sizing rules change
+MAX_NOTIONAL = 200_000.0  # rupees per entry, whatever the risk sizing says
+MIN_SL_PCT = 0.003  # a stop closer than 0.3% is a flat opening bar, not a setup
 
 ORDERS_SCHEMA = """
 create table if not exists orders(
@@ -46,7 +50,7 @@ create table if not exists orders(
   mode text not null,          -- paper | live
   payload text not null,       -- kwargs for dhanhq.place_super_order
   response text,
-  status text not null         -- logged | placed | failed
+  status text not null         -- logged | sending | placed | failed | killed
 )"""
 
 
@@ -102,17 +106,25 @@ def bars_from_response(resp: Mapping[str, Any]) -> pd.DataFrame:
 
 
 def super_order_kwargs(
-    r: Mapping[str, Any], security_id: str, tick: float, risk: float, trail_r: float = 1.0
+    r: Mapping[str, Any],
+    security_id: str,
+    tick: float,
+    risk: float,
+    trail_r: float = 1.0,
+    max_notional: float = MAX_NOTIONAL,
 ) -> OrderKwargs:
     """Super Order for a long setup: LIMIT buy at entry, target, stop, trailing jump = trail_r x
     risk/share.
-    qty sized so (entry - stop) x qty <= risk rupees. Raises ValueError if not placeable."""
+    qty sized so (entry - stop) x qty <= risk rupees and entry x qty <= max_notional.
+    Raises ValueError if not placeable."""
     if r["side"] != "long":
         raise ValueError("only long setups (CNC cannot short)")
     per_share: float = r["entry"] - r["stop"]
     if per_share <= 0 or r["target"] <= r["entry"]:
         raise ValueError("levels must be stop < entry < target")
-    qty = int(risk // per_share)
+    if per_share < MIN_SL_PCT * r["entry"]:
+        raise ValueError(f"stop {per_share:.2f} below entry is under {MIN_SL_PCT:.1%}")
+    qty = min(int(risk // per_share), int(max_notional // r["entry"]))
     if qty < 1:
         raise ValueError(f"risk {risk} < one share's risk {per_share:.2f}")
     return {
@@ -180,7 +192,8 @@ def orders_db(path: str | Path | None = None) -> sqlite3.Connection:
 def already_sent(log: sqlite3.Connection, setup_id: int, mode: str) -> bool:
     return (
         log.execute(
-            "select 1 from orders where setup_id=? and mode=? and status!='failed'",
+            # a failed live send may still have reached Dhan: only a KILL skip can be retried
+            "select 1 from orders where setup_id=? and mode=? and status!='killed'",
             (setup_id, mode),
         ).fetchone()
         is not None
@@ -195,15 +208,17 @@ def place(
     live_flag: bool = False,
     dh: Any = None,
 ) -> PlaceResult:
-    """Paper unless is_live(): log only, never touch the order API."""
+    """Paper unless is_live(): log only, never touch the order API. A live send is logged as
+    'sending' before the call, so a crash mid-call still blocks a duplicate on the next run."""
     mode = "live" if is_live(live_flag) else "paper"
     resp: dict[str, Any]
     if mode == "paper":
         resp, status = {"status": "paper"}, "logged"
+    elif KILL.exists():
+        resp, status = {"status": "killed", "remarks": str(KILL)}, "killed"
     else:
-        resp = dh.place_super_order(**kwargs)
-        status = "placed" if resp.get("status") == "success" else "failed"
-    log.execute(
+        resp, status = {}, "sending"
+    cur = log.execute(
         "insert into orders(ts,setup_id,symbol,mode,payload,response,status) values(?,?,?,?,?,?,?)",
         (
             dt.datetime.now().isoformat(timespec="seconds"),
@@ -216,6 +231,14 @@ def place(
         ),
     )
     log.commit()
+    if status == "sending":
+        resp = dh.place_super_order(**kwargs)
+        status = "placed" if resp.get("status") == "success" else "failed"
+        log.execute(
+            "update orders set response=?, status=? where id=?",
+            (json.dumps(resp, default=str), status, cur.lastrowid),
+        )
+        log.commit()
     return {"mode": mode, "status": status, "response": resp}
 
 

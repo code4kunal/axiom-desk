@@ -317,3 +317,83 @@ def test_a_gtt_we_did_not_set_counts_as_a_pending_sell() -> None:
             "G7": {"symbol": "XYZ", "trigger": 40.0, "qty": 30, "status": "PENDING"},
             "G8": {"symbol": "XYZ", "trigger": 41.0, "qty": 30, "status": "TRIGGERED"}}  # fmt: skip
     assert live.foreign_gtt_qty(con, gtts) == {"XYZ": 30}
+
+
+# 11. Review fixes 2026-11-29
+def _fill(tid: str, side: str, qty: int, px: float, ts: str = "2026-11-10 10:00:00") -> live.Fill:
+    return live.Fill(trade_id=tid, order_id="O" + tid, symbol="ABC", security_id="1", side=side,
+                     qty=qty, price=px, ts=ts, tag="")  # fmt: skip
+
+
+def test_holding_bought_earlier_takes_dhan_cost_price() -> None:
+    con = db()
+    live.reconcile(con, {"ABC": (40, "1")}, [], "2026-11-10", {"ABC": 250.5})
+    p = live.open_positions(con)[0]
+    assert (p["avg_price"], p["state"]) == (250.5, "unmanaged")
+
+
+def test_holding_with_no_cost_price_is_never_managed() -> None:
+    con = db()
+    alerts = live.reconcile(con, {"ABC": (40, "1")}, [], "2026-11-10")
+    assert live.open_positions(con)[0]["state"] == "override"
+    assert "no cost price" in alerts[0]
+
+
+def test_buy_filled_at_the_day_low_still_gets_a_stop_below_avg() -> None:
+    con = db()
+    p = managed(con, state="unmanaged", init_stop=None, stop=None, avg_price=97.0)
+    assert live.default_stop(p, bars([97.0, 99.0])) < 97.0
+
+
+def test_manage_skips_a_zero_risk_position_instead_of_crashing() -> None:
+    import duckdb
+
+    eod = duckdb.connect()
+    eod.execute("create table eod(date text, symbol text, open double, high double, low double, "
+                "close double)")  # fmt: skip
+    eod.execute("insert into eod values('2026-11-02', 'ABC', 101, 104, 100, 102)")
+    con = db()
+    managed(con, init_stop=100.0, stop=100.0, avg_price=100.0)
+    out = live.manage(con, eod, live_flag=False, today="2026-11-03", dh=NoOrders())
+    assert live.position(con, 1)["state"] == "override"
+    assert any("override" in line for line in out)
+
+
+def test_same_day_re_entry_opens_a_second_position() -> None:
+    con = db()
+    live.reconcile(con, {"ABC": (10, "1")}, [_fill("T1", "BUY", 10, 100.0)], "2026-11-10")
+    live.reconcile(con, {}, [_fill("T2", "SELL", 10, 98.0)], "2026-11-10")
+    live.reconcile(con, {"ABC": (5, "1")}, [_fill("T3", "BUY", 5, 99.0)], "2026-11-10")
+    states = [r["state"] for r in con.execute("select state from positions order by id")]
+    assert states == ["closed", "unmanaged"]
+
+
+def test_old_schema_is_migrated_and_keeps_rows(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    legacy = "r_realised real, unique(symbol, opened))"
+    old.execute(live.SCHEMA[0].replace("r_realised real)", legacy))
+    old.execute("insert into positions(symbol, security_id, source, state, opened, qty, avg_price)"
+                " values('ABC', '1', 'manual', 'closed', '2026-11-10', 0, 100)")  # fmt: skip
+    old.commit()
+    old.close()
+    con = live.connect(path)
+    con.execute("insert into positions(symbol, security_id, source, state, opened, qty, avg_price)"
+                " values('ABC', '1', 'manual', 'unmanaged', '2026-11-10', 5, 99)")  # fmt: skip
+    assert con.execute("select count(*) from positions").fetchone()[0] == 2
+
+
+def test_reconcile_failure_leaves_fills_unseen(monkeypatch: pytest.MonkeyPatch) -> None:
+    con = db()
+    managed(con, qty=100)
+    con.commit()
+
+    def boom(*_a: object) -> tuple[float, int]:
+        raise RuntimeError("mid-reconcile")
+
+    monkeypatch.setattr(live, "_sold", boom)
+    with pytest.raises(RuntimeError):
+        live.reconcile(con, {"ABC": (50, "1")}, [_fill("T9", "SELL", 50, 110.0)], "2026-11-10")
+    con.rollback()  # what closing the crashed process's connection does
+    assert con.execute("select count(*) from fills").fetchone()[0] == 0
+    assert live.position(con, 1)["qty"] == 100

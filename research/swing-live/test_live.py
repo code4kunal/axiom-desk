@@ -330,3 +330,20 @@ def test_job_close_skips_breakouts_while_nifty_kalman_is_down(state, monkeypatch
     monkeypatch.setattr(live, "dhan_quotes", lambda ids: quotes(d, a_last * 1.06))
     live.job_close(NOW)
     assert live.ledger().empty
+
+
+def test_stalled_scrip_download_times_out_and_keeps_no_partial_cache(tmp_path, monkeypatch):
+    import socket
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)  # accepts the connection, never answers
+    monkeypatch.setattr(live, "STATE", tmp_path)
+    monkeypatch.setattr(live, "SCRIP", f"http://127.0.0.1:{srv.getsockname()[1]}/scrip.csv")
+    monkeypatch.setattr(live, "SCRIP_TIMEOUT", 0.5)
+    try:
+        with pytest.raises(TimeoutError):
+            live.dhan_ids()
+    finally:
+        srv.close()
+    assert not (tmp_path / "scrip.csv").exists() and not (tmp_path / "scrip.tmp").exists()

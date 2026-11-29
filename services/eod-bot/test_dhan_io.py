@@ -57,6 +57,11 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(k, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def no_kill_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(dhan_io, "KILL", tmp_path / "KILL")  # absent unless a test touches it
+
+
 def test_parse_scrip_master_nse_equity_only_tick_in_rupees() -> None:
     df = pd.DataFrame(
         {
@@ -265,3 +270,49 @@ def test_super_order_kwargs_rounds_to_dhan_tick() -> None:
         {**SETUP, "entry": 245.24, "stop": 233.81, "target": 279.53}, "1", 0.05, risk=1000
     )
     assert (kw["price"], kw["stopLossPrice"], kw["targetPrice"]) == (245.25, 233.8, 279.55)
+
+
+def test_super_order_qty_capped_by_notional() -> None:
+    # risk 5000 on a 20-rupee stop would buy 250 x 1400 = 3.5L; the cap holds it to 1L
+    kw = dhan_io.super_order_kwargs(SETUP, "2885", 0.1, risk=5000, max_notional=100_000)
+    assert kw["quantity"] == 71
+
+
+def test_super_order_rejects_flat_opening_bar() -> None:
+    with pytest.raises(ValueError, match="under"):
+        dhan_io.super_order_kwargs({**SETUP, "stop": 1399.9}, "2885", 0.1, risk=1000)
+
+
+def test_kill_file_blocks_live_entry_then_allows_retry(
+    log: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DHAN_LIVE", "1")
+    dhan_io.KILL.touch()
+    dh = FakeDhan()
+    assert dhan_io.place(log, 7, "RELIANCE", {"price": 1.0}, True, dh)["status"] == "killed"
+    assert dh.placed == [] and not dhan_io.already_sent(log, 7, "live")
+    dhan_io.KILL.unlink()
+    assert dhan_io.place(log, 7, "RELIANCE", {"price": 1.0}, True, dh)["status"] == "placed"
+    assert dhan_io.already_sent(log, 7, "live")
+
+
+class RejectingDhan(FakeDhan):
+    def place_super_order(self, **kw: Any) -> dict[str, Any]:
+        self.placed.append(kw)
+        return {"status": "failure", "remarks": "timeout"}
+
+
+class CrashingDhan(FakeDhan):
+    def place_super_order(self, **kw: Any) -> dict[str, Any]:
+        raise ConnectionError("dropped mid-call")
+
+
+def test_failed_or_crashed_live_send_is_never_resent(
+    log: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DHAN_LIVE", "1")
+    assert dhan_io.place(log, 7, "X", {}, True, RejectingDhan())["status"] == "failed"
+    assert dhan_io.already_sent(log, 7, "live")  # Dhan may have accepted it anyway
+    with pytest.raises(ConnectionError):
+        dhan_io.place(log, 8, "Y", {}, True, CrashingDhan())
+    assert dhan_io.already_sent(log, 8, "live")  # 'sending' row survives the crash

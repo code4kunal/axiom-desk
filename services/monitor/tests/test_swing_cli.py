@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from axiom_data.vendors.dhan import Chain, parse_chain
+from axiom_data.vendors.dhan import Chain, DhanClient, parse_chain
 from axiom_monitor import swing
 from axiom_monitor.swing import (
     DEFAULT_CONFIG,
@@ -166,3 +166,66 @@ def test_cli_scan_track_watch(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert math.isclose(pos["last"]["pnl"], 0.0, abs_tol=1e-6)
     with pytest.raises(SystemExit):
         swing.main(["--state", str(st), "track", "99"])
+
+
+def test_watch_survives_dhan_http_errors_through_the_real_transport(
+    tmp_path: Path, src: SnapshotSource
+) -> None:
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from axiom_data.vendors import dhan
+
+    class TooMany(BaseHTTPRequestHandler):
+        def _reply(self) -> None:
+            self.send_response(429)
+            self.end_headers()
+            self.wfile.write(b'{"errorCode":"DH-904"}')
+
+        do_GET = do_POST = _reply
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return None
+
+    srv = HTTPServer(("127.0.0.1", 0), TooMany)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    local = f"http://127.0.0.1:{srv.server_port}"
+
+    def to_local(method: str, url: str, headers: dict[str, str], body: bytes | None) -> Any:
+        return dhan.urllib_transport(method, url.replace(dhan.BASE, local), headers, body)
+
+    cfg = load_config(DEFAULT_CONFIG)
+    state: dict[str, Any] = {}
+    watch_pass(src, cfg, src.as_of, state, lambda _m: None)
+    state["paper"] = {"P1": state["last_scan"][0]}
+    live = swing.LiveSource(
+        DhanClient("cid", "tok", transport=to_local), tmp_path / "iv.json", src.as_of.date()
+    )
+    alerts: list[str] = []
+    try:
+        rep = watch_pass(live, cfg, src.as_of, state, alerts.append)
+    finally:
+        srv.shutdown()
+    assert rep["ideas"] == [] and any("429" in n for n in rep["notes"])
+    assert any(a.startswith("PAPER P1: cannot mark") for a in alerts)
+
+
+def test_watch_keeps_positions_tracked_while_a_pass_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    st = tmp_path / "s.json"
+    swing.main(["--state", str(st), "scan", "--snapshot", str(SNAP)])
+    swing.main(["--state", str(st), "track", "1"])
+    real = swing.watch_pass
+
+    def track_mid_pass(*a: Any) -> dict[str, Any]:
+        rep = real(*a)
+        disk = json.loads(st.read_text())  # another shell: untrack the old one, track a new one
+        disk["paper"] = {"P9-x": disk["last_scan"][1]}
+        st.write_text(json.dumps(disk))
+        return rep
+
+    monkeypatch.setattr(swing, "watch_pass", track_mid_pass)
+    swing.main(["--state", str(st), "watch", "--snapshot", str(SNAP), "--once"])
+    assert list(json.loads(st.read_text())["paper"]) == ["P9-x"]
+    assert not list(tmp_path.glob("*.tmp"))

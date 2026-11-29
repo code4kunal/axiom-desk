@@ -26,7 +26,7 @@ import pandas as pd
 import requests
 
 DB = Path(__file__).with_name("live.db")
-KILL = Path.home() / ".swing" / "KILL"  # touch it to stop every send at once
+KILL = dhan_io.KILL  # touch it to stop every send at once
 PLAN = "confirm_partial"  # the only exit mode with positive net R in the 2026-11-28 rerun
 MAX_DEFAULT_SL = 0.08  # manual buy with no stop given: fill-day low, but at most 8% below avg
 LIMIT_BUFFER = 0.005  # stop-limit price this far under the trigger
@@ -63,8 +63,9 @@ SCHEMA = (
       source text not null, state text not null, plan text not null default 'confirm_partial',
       opened text not null, qty integer not null, avg_price real not null,
       init_stop real, stop real, half_done integer not null default 0,
-      gtt_id text, gtt_last_set text, closed text, exit_avg real, r_realised real,
-      unique(symbol, opened))""",
+      gtt_id text, gtt_last_set text, closed text, exit_avg real, r_realised real)""",
+    # one open row per symbol; a closed one may share its open date (same-day re-entry)
+    "create unique index if not exists one_open on positions(symbol) where state != 'closed'",
     """create table if not exists fills(
       trade_id text primary key, order_id text, symbol text, security_id text, side text,
       qty integer, price real, ts text, tag text)""",
@@ -125,6 +126,13 @@ def connect(path: str | Path = DB) -> sqlite3.Connection:
     con = sqlite3.connect(str(path))
     con.row_factory = sqlite3.Row
     con.execute("pragma journal_mode=wal")
+    old = con.execute("select sql from sqlite_master where name='positions'").fetchone()
+    if old and "unique(symbol, opened)" in old[0]:  # pre-2026-11-29 schema: drop that constraint
+        con.executescript(
+            "alter table positions rename to positions_old;"
+            + SCHEMA[0]
+            + ";insert into positions select * from positions_old; drop table positions_old;"
+        )
     for sql in SCHEMA:
         con.execute(sql)
     return con
@@ -135,7 +143,6 @@ def insert_position(con: sqlite3.Connection, row: Mapping[str, Any]) -> int:
     cur = con.execute(
         f"insert into positions({cols}) values({', '.join('?' * len(row))})", tuple(row.values())
     )
-    con.commit()
     return int(cur.lastrowid or 0)
 
 
@@ -143,7 +150,6 @@ def update(con: sqlite3.Connection, pid: int, **kw: Any) -> None:
     con.execute(
         f"update positions set {', '.join(f'{k}=?' for k in kw)} where id=?", (*kw.values(), pid)
     )
-    con.commit()
 
 
 def position(con: sqlite3.Connection, pid: int) -> Position:
@@ -156,6 +162,11 @@ def open_positions(con: sqlite3.Connection) -> list[Position]:
 
 
 # ---------- back-sync ----------
+
+
+def held_avg(holdings: Sequence[Mapping[str, Any]]) -> dict[str, float]:
+    """{symbol: Dhan's average cost} for delivered holdings."""
+    return {str(h[F["sym"]]): float(h.get(F["hold_avg"]) or 0) for h in holdings}
 
 
 def held_qty(
@@ -195,16 +206,20 @@ def parse_trades(rows: Sequence[Mapping[str, Any]]) -> list[Fill]:
 
 
 def reconcile(
-    con: sqlite3.Connection, held: Mapping[str, tuple[int, str]], fills: Sequence[Fill], today: str
+    con: sqlite3.Connection,
+    held: Mapping[str, tuple[int, str]],
+    fills: Sequence[Fill],
+    today: str,
+    avgs: Mapping[str, float] | None = None,
 ) -> list[str]:
-    """Fold Dhan state into `positions`. Returns alert lines. Never sends an order."""
+    """Fold Dhan state into `positions`. Returns alert lines. Never sends an order.
+    One transaction: fills are marked seen only if every position update lands with them."""
     alerts: list[str] = []
     new = [
         f
         for f in fills
         if con.execute("insert or ignore into fills values(?,?,?,?,?,?,?,?,?)", f).rowcount
     ]
-    con.commit()
     by_sym = {p["symbol"]: p for p in open_positions(con)}
     for sym in sorted(set(held) | set(by_sym)):
         qty, sid = held.get(sym, (0, ""))
@@ -215,23 +230,30 @@ def reconcile(
             if not qty:
                 continue
             bot = any(f.tag.startswith(dhan_io.TAG) for f in buys)
-            avg = sum(f.qty * f.price for f in buys) / sum(f.qty for f in buys) if buys else 0.0
+            avg = (
+                sum(f.qty * f.price for f in buys) / sum(f.qty for f in buys)
+                if buys
+                else (avgs or {}).get(sym, 0.0)  # bought on an earlier day: Dhan's cost price
+            )
+            if avg <= 0:
+                alerts.append(f"NEW {sym} x{qty}: no cost price from Dhan, override (by hand)")
             insert_position(
                 con,
                 {
                     "symbol": sym,
                     "security_id": sid or buys[0].security_id,
                     "source": "bot" if bot else "manual",
-                    "state": "unmanaged",
+                    "state": "unmanaged" if avg > 0 else "override",
                     "opened": (buys[0].ts[:10] if buys else today),
                     "qty": qty,
                     "avg_price": round(avg, 4),
                 },
             )
-            alerts.append(
-                f"NEW {sym} x{qty} @ {avg:.2f} ({'bot' if bot else 'manual'}): "
-                f"set a stop with `bot.py adopt {sym} --stop <price>`"
-            )
+            if avg > 0:
+                alerts.append(
+                    f"NEW {sym} x{qty} @ {avg:.2f} ({'bot' if bot else 'manual'}): "
+                    f"set a stop with `bot.py adopt {sym} --stop <price>`"
+                )
             continue
         if qty == p["qty"]:
             continue
@@ -272,6 +294,7 @@ def reconcile(
         else:
             update(con, p["id"], state="override")
             alerts.append(f"OVERRIDE {sym}: qty {p['qty']} -> {qty} with no matching trade")
+    con.commit()
     return alerts
 
 
@@ -315,14 +338,17 @@ class HttpReads:
 
 def sync(con: sqlite3.Connection, reads: HttpReads, today: str) -> list[str]:
     try:
-        held = held_qty(reads.get("/holdings"), reads.get("/positions"))
+        holdings = reads.get("/holdings")
+        held = held_qty(holdings, reads.get("/positions"))
         fills = parse_trades(reads.get("/trades/"))
         gtts = reads.get("/forever/orders")
     except requests.RequestException as e:
         return [f"Dhan unreachable, positions unchanged: {type(e).__name__}"]
     except dhan_io.DhanError as e:
         return [f"Dhan refused a read, positions unchanged: {e}"]
-    return reconcile(con, held, fills, today) + check_gtts(con, parse_gtts(gtts))
+    return reconcile(con, held, fills, today, held_avg(holdings)) + check_gtts(
+        con, parse_gtts(gtts)
+    )
 
 
 def parse_gtts(rows: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -356,6 +382,7 @@ def check_gtts(con: sqlite3.Connection, live_gtts: Mapping[str, Mapping[str, Any
         if why:
             update(con, p["id"], state="override")
             alerts.append(f"OVERRIDE {p['symbol']}: {why}. Manager stopped; re-adopt to resume")
+    con.commit()
     return alerts
 
 
@@ -402,10 +429,13 @@ def desired(b: pd.DataFrame, px: float, init_stop: float) -> Desired:
 
 
 def default_stop(p: Position, b: pd.DataFrame) -> float:
-    """Fill-day low, at most MAX_DEFAULT_SL below the average price."""
-    floor = p["avg_price"] * (1 - MAX_DEFAULT_SL)
+    """Fill-day low, at most MAX_DEFAULT_SL below the average price, and always below it: a buy
+    filled at the day's low would otherwise get zero risk."""
+    avg = p["avg_price"]
+    floor = avg * (1 - MAX_DEFAULT_SL)
     day = b.loc[b["date"] == p["opened"], "low"]
-    return round(max(float(day.iloc[0]) if len(day) else floor, floor), 2)
+    low = max(float(day.iloc[0]) if len(day) else floor, floor)
+    return round(min(low, avg * (1 - dhan_io.MIN_SL_PCT)), 2)
 
 
 def gtt_oco(p: Mapping[str, Any], stop: float, target: float, tick: float) -> dict[str, Any]:
@@ -573,6 +603,7 @@ def adopt(con: sqlite3.Connection, symbol: str, stop: float) -> str:
         raise SystemExit(f"stop {stop} must be below the average price {p['avg_price']}")
     update(con, p["id"], init_stop=stop, stop=stop, state="managed", gtt_id=None,
            gtt_last_set=None)  # fmt: skip
+    con.commit()
     return f"{p['symbol']} managed: {p['qty']} @ {p['avg_price']:.2f}, stop {stop}"
 
 
@@ -593,6 +624,10 @@ def manage(con: sqlite3.Connection, eod: Any, live_flag: bool, today: str,
             p = position(con, p["id"])
         if p["state"] != "managed" or p["init_stop"] is None:
             lines.append(f"{p['symbol']}: {p['state']}, not managed")
+            continue
+        if p["init_stop"] >= p["avg_price"]:  # no risk unit: R and the OCO target are undefined
+            update(con, p["id"], state="override")
+            lines.append(f"{p['symbol']}: stop {p['init_stop']} >= avg {p['avg_price']}, override")
             continue
         if len(b) > 1 and nse_eod.split_like(b):
             update(con, p["id"], state="override")
