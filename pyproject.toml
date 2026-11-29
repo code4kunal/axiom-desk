@@ -35,7 +35,7 @@ axiom-options = { workspace = true }
 axiom-monitor = { workspace = true }
 
 [tool.uv.workspace]
-members = ["packages/core", "packages/chartmath", "packages/quant", "packages/data", "packages/options", "services/api", "services/monitor", "services/eod-bot"]
+members = ["packages/core", "packages/chartmath", "packages/quant", "packages/data", "packages/options", "services/api", "services/monitor", "services/eod-bot", "services/reels"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages", "tools", "services"]
