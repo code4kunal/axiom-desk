@@ -6,6 +6,7 @@ The live post is deliberately NOT a capability: it is outward-facing and stays a
 
 import hashlib
 import json
+import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -48,6 +49,22 @@ class PlanInput(ReelSpec):
     share_to_feed: bool = True
 
 
+# Renders run inside the request and block the API meanwhile; longer reels go through the CLI.
+RENDER_MAX_S = 90
+
+
+class RenderInput(ReelSpec):
+    @model_validator(mode="after")
+    def _short_enough(self) -> "RenderInput":
+        if self.seconds_per_slide * len(self.slides) > RENDER_MAX_S:
+            raise PydanticCustomError(
+                "render_too_long",
+                "render via API is capped at {cap}s; use the CLI",
+                {"cap": RENDER_MAX_S},
+            )
+        return self
+
+
 PARITY_SPEC: dict[str, JsonValue] = {"slides": [{"title": "Parity", "text": "check"}]}
 
 
@@ -78,10 +95,14 @@ def reel_capabilities(
             "dry-run: Instagram Graph API call plan, nothing sent",
         )
 
-    def render(ctx: CallContext, i: ReelSpec) -> HandlerResult:
+    def render(ctx: CallContext, i: RenderInput) -> HandlerResult:
         spec = spec_of(i)
         name = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:16]
-        out = reels.render(spec, out_dir / f"reel_{name}.mp4")
+        try:
+            out = reels.render(spec, out_dir / f"reel_{name}.mp4")
+        except (OSError, subprocess.CalledProcessError, ValueError) as err:
+            # bad image, missing/failing ffmpeg, or over 300MB: tell the caller why, not a bare 500
+            raise Forbidden(f"render failed: {type(err).__name__}: {err}") from err
         secs = float(spec.get("seconds_per_slide", 3)) * len(spec["slides"])
         return wrap({"path": str(out), "seconds": secs}, "rendered 1080x1920 H.264/AAC MP4")
 
@@ -99,7 +120,7 @@ def reel_capabilities(
         Capability(
             name="reels_render",
             summary="Render a 9:16 Instagram Reel MP4 from slides (title, image, text)",
-            inputs=ReelSpec,
+            inputs=RenderInput,
             handler=render,
             permission=Action.WRITE_DRAFT,
             bindings=ALL_BINDINGS,

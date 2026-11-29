@@ -91,3 +91,29 @@ def test_render_writes_an_mp4(desk: Services, tmp_path: Path) -> None:
     out = Path(r.json()["value"]["path"])
     assert out.parent == tmp_path / "out" and out.stat().st_size > 1000
     assert r.json()["value"]["seconds"] == 3
+
+
+def test_api_render_is_capped_but_plan_is_not(desk: Services) -> None:
+    long = {"slides": [{"title": "t"}] * 31, "seconds_per_slide": 3}  # 93s > 90s cap
+    c = http(desk)
+    r = c.post("/capabilities/reels_render", json=long)
+    assert r.status_code == 422 and "use the CLI" in r.text
+    assert c.post("/capabilities/reels_plan", json={**long, "video_url": URL}).status_code == 200
+
+
+def test_broken_image_gives_a_clear_refusal_not_a_500(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    media = tmp_path / "media"
+    media.mkdir()
+    (media / "bad.png").write_text("not a png")
+    monkeypatch.setenv("REELS_MEDIA_DIR", str(media))
+    monkeypatch.setenv("REELS_OUT_DIR", str(tmp_path / "out"))
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
+    migrate(conn)
+    svc = build_services(conn, lambda: 1_000_000.0)
+    svc.directory.bootstrap_admin("desk", "ada")
+    svc.directory.grant(svc.directory.principal("desk", "ada"), "desk", "ana", Role.ANALYST)
+    r = http(svc).post("/capabilities/reels_render", json={"slides": [{"image": "bad.png"}]})
+    assert r.status_code == 403 and "render failed" in r.text
+    conn.close()
