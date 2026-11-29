@@ -2,7 +2,7 @@
 name = "axiom-desk"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
-dependencies = ["axiom-core", "axiom-api", "axiom-chartmath", "axiom-quant", "axiom-data", "axiom-options", "axiom-monitor"]
+dependencies = ["axiom-core", "axiom-api", "axiom-chartmath", "axiom-quant", "axiom-data", "axiom-options", "axiom-monitor", "axiom-reels"]
 
 [dependency-groups]
 research = [
@@ -33,6 +33,7 @@ axiom-quant = { workspace = true }
 axiom-data = { workspace = true }
 axiom-options = { workspace = true }
 axiom-monitor = { workspace = true }
+axiom-reels = { workspace = true }
 
 [tool.uv.workspace]
 members = ["packages/core", "packages/chartmath", "packages/quant", "packages/data", "packages/options", "services/api", "services/monitor", "services/eod-bot", "services/reels"]

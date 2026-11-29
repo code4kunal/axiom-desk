@@ -38,7 +38,11 @@ BG, FG, ACCENT = (11, 13, 16), (236, 238, 240), (120, 200, 160)
 
 
 def load_spec(path: str | Path) -> dict[str, Any]:
-    spec = json.loads(Path(path).read_text())
+    return check_spec(json.loads(Path(path).read_text()), Path(path).parent)
+
+
+def check_spec(spec: dict[str, Any], base: Path, media_root: Path | None = None) -> dict[str, Any]:
+    """Check Reels limits and resolve image paths; with media_root, images must sit inside it."""
     slides: list[dict[str, Any]] = spec.get("slides") or []
     if not slides:
         raise ValueError("spec needs at least one slide")
@@ -49,10 +53,13 @@ def load_spec(path: str | Path) -> dict[str, Any]:
     cap = post_caption(spec)
     if len(cap) > CAPTION_MAX:
         raise ValueError(f"caption {len(cap)} chars > {CAPTION_MAX}")
-    base = Path(path).parent
+    root = media_root.resolve() if media_root else None
     for s in slides:
-        if "image" in s:
-            s["image"] = str((base / str(s["image"])).resolve())
+        if s.get("image"):
+            img = (base / str(s["image"])).resolve()
+            if root and not img.is_relative_to(root):
+                raise ValueError(f"image {s['image']!r} is outside the media folder")
+            s["image"] = str(img)
     return spec
 
 

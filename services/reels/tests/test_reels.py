@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-import reels
+from axiom_reels import reels
 
 
 def _spec(tmp_path: Path, **kw: object) -> Path:
@@ -87,3 +87,13 @@ def test_compose_is_9x16(tmp_path: Path) -> None:
     img = reels.compose({"title": "t", "image": str(pic), "text": "x"})
     assert img.size == (1080, 1920)
     assert img.getpixel((540, 1920 // 2 - 120)) == (255, 0, 0)  # image centred, scaled to fit
+
+
+def test_check_spec_keeps_images_inside_media_root(tmp_path: Path) -> None:
+    media = tmp_path / "m"
+    media.mkdir()
+    ok = reels.check_spec({"slides": [{"image": "a.png"}]}, media, media)
+    assert ok["slides"][0]["image"] == str((media / "a.png").resolve())
+    for bad in ("../a.png", "/etc/hosts"):
+        with pytest.raises(ValueError, match="outside the media folder"):
+            reels.check_spec({"slides": [{"image": bad}]}, media, media)

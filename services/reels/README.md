@@ -5,10 +5,16 @@ Publish is **dry-run by default**; a real post needs `--live` and env `IG_USER_I
 
 ```bash
 uv sync --all-packages
-uv run python services/reels/reels.py render services/reels/sample.json services/reels/out/sample.mp4
-uv run python services/reels/reels.py publish --spec services/reels/sample.json --video-url https://<public-host>/sample.mp4
+uv run axiom-reels render services/reels/sample.json services/reels/out/sample.mp4
+uv run axiom-reels publish --spec services/reels/sample.json --video-url https://<public-host>/sample.mp4
 uv run pytest services/reels -q
 ```
+
+Registry (agent + screen + command bar, via `services/api` `build_services`):
+- `reels_plan` (READ): validates a spec, returns caption + the exact Graph API calls. Sends nothing.
+- `reels_render` (WRITE_DRAFT): renders the MP4 to `REELS_OUT_DIR` (default `$TMPDIR/axiom-reels`).
+- Image slides only when `REELS_MEDIA_DIR` is set, and only for files inside it (else 403).
+- **No live-post capability**: posting is a person's act, CLI only (`axiom-reels publish --live`).
 
 Spec JSON: `seconds_per_slide`, `caption`, `hashtags[]`, `slides[]` of `{title?, image?, text?}` (image paths relative to the spec).
 
@@ -49,7 +55,7 @@ Dashboard menu names in steps 3–4 are from memory: **UNVERIFIED**, follow the 
 ## Live post (only after an explicit yes)
 
 ```bash
-uv run python services/reels/reels.py publish --spec <spec.json> --video-url https://<public-host>/<file>.mp4 --live
+uv run axiom-reels publish --spec <spec.json> --video-url https://<public-host>/<file>.mp4 --live
 ```
 
 Checks quota → creates container → polls `status_code` (60 s × 5) → publishes only on `FINISHED`.
