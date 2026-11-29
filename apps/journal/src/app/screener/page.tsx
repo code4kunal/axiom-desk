@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { HitsTable } from "@/components/bits";
 import { HitPanel } from "@/components/hit-panel";
 import { PageHead } from "@/components/shell";
+import { Top10Section } from "@/components/top10";
 import { Button } from "@/components/ui/button";
 import { Cmd, Empty, ErrorState, Section, Skeleton } from "@/components/ui/state";
 import { type Day, type DayRow, type Hit, type Meta, useApi, useHref, useMode, useSetQuery } from "@/lib/api";
@@ -92,6 +93,9 @@ export default function Screener() {
         What each screener flagged at the close of a session, the levels it set, and whether the simulated order filled in exit mode <span className="num text-ink">{mode}</span>.
       </PageHead>
 
+      <Top10Section n="01" />
+
+      <div className="mt-12">
       {days.error && <ErrorState error={days.error} />}
       {days.loading && <Skeleton rows={3} />}
       {days.data && !list.length && (
@@ -120,7 +124,7 @@ export default function Screener() {
             {groups.map(([name, hits], gi) => {
               const open = hits.find((h) => `${h.symbol}|${h.screener}` === sel);
               return (
-                <Section key={name} n={String(gi + 1).padStart(2, "0")} title={name} note={`${hits.length} ${hits.length === 1 ? "hit" : "hits"}`}>
+                <Section key={name} n={String(gi + 2).padStart(2, "0")} title={name} note={`${hits.length} ${hits.length === 1 ? "hit" : "hits"}`}>
                   <p className="num mb-3 whitespace-normal text-ink-dim">when {meta.data?.screeners.find((s) => s.name === name)?.when ?? "…"}</p>
                   <HitsTable hits={hits} mode={mode} label={`${name} hits on ${date}`} selected={sel ?? undefined} onSelect={(h) => { const id = `${h.symbol}|${h.screener}`; setSel(sel === id ? null : id); }} />
                   <AnimatePresence initial={false}>
@@ -136,6 +140,7 @@ export default function Screener() {
           </div>
         </>
       )}
+      </div>
     </>
   );
 }

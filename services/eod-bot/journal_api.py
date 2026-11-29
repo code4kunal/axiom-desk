@@ -7,7 +7,10 @@ and the ui/*.parquet bar snapshots (ui_export.py). Files are re-read when their 
 a fresh backtest shows up without a restart. Never opens market.duckdb.
 """
 
+import datetime as dt
+import functools
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +19,7 @@ import learn
 import pandas as pd
 import ranker
 import strategies
+import top10
 import yaml
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,6 +31,7 @@ FILES = {
     "intraday": HERE / "intraday_trades.csv",
 }
 UI = HERE / "ui"
+WATCHLIST = HERE / "watchlist.db"
 _cache: dict[str, tuple[float, pd.DataFrame]] = {}
 
 app = FastAPI(title="swing journal", docs_url="/api/docs")
@@ -295,3 +300,147 @@ def stats(mode: str = "3r") -> dict[str, Any]:
         "equity": records(eq[["exit_date", "symbol", "net_r", "cum_r"]]),
         "exits": records(exits),
     }
+
+
+@functools.cache
+def _listings(mtime: float) -> dict[str, set[str]]:
+    import nse_eod
+
+    con = duckdb.connect(str(nse_eod.DB), read_only=True)
+    try:
+        return nse_eod.listings(con)
+    finally:
+        con.close()
+
+
+def listings() -> dict[str, set[str]] | None:
+    """NSE equity/ETF lists (market.duckdb, read-only). None while a writer holds its lock: the
+    universe then keeps funds, and the market switch can differ from the backtest's."""
+    import nse_eod
+
+    try:
+        return _listings(nse_eod.DB.stat().st_mtime)
+    except (OSError, duckdb.Error):
+        return None
+
+
+def now() -> dt.datetime:
+    return dt.datetime.now(top10.IST)
+
+
+LEVELS = ["rank", "symbol", "screener", "side", "entry", "stop", "target", "status", "note"]
+RS_COLS = ["rs", "rs_5", "rs_21", "rs_rank", "confluence", "ep", "also", "reason"]
+
+
+@app.get("/api/top10")
+def top10_list() -> dict[str, Any]:
+    """The next session's top 10 from watchlist.db's latest batch, the market switch at the close
+    it was screened on, and a TradingView watchlist string for the same symbols."""
+    b = top10.latest_batch(WATCHLIST)
+    out: dict[str, Any] = {"source": WATCHLIST.name, "rows": [], "tv": "", "batch": len(b)}
+    if b.empty:
+        return {**out, "for_date": None, "asof": None, "timing": None, "ep_in_batch": 0}
+    for_date = str(b["for_date"].iloc[0])
+    q = "select max(date) as d from {src} where date < ?"
+    asof = parquet("bars", q, [for_date])["d"].iloc[0]
+    if not isinstance(asof, str):
+        raise HTTPException(503, f"bars.parquet has no session before {for_date}")
+    q = ("select symbol, date, close from {src} where date in (select distinct date from {src} "
+         "where date <= ? order by date desc limit 100)")  # fmt: skip
+    close = parquet("bars", q, [asof]).pivot(index="date", columns="symbol", values="close")
+    q = f"select symbol from {{src}} group by symbol having count(*) >= {top10.MIN_SESSIONS}"
+    lists = listings()
+    keep = top10.stocks(parquet("bars", q, [])["symbol"], lists)
+    close = close[[s for s in close.columns if s in keep]].sort_index()
+    nifty = parquet("nifty", "select * from {src} where date <= ? order by date", [asof])
+    h = frame("hits")
+    ranked = top10.rank(b.assign(signal=asof), h, top10.rs_at(close, asof))
+    return {
+        **out,
+        "for_date": for_date,
+        "asof": asof,
+        "timing": {**top10.timing_at(nifty, close, asof), "funds_excluded": lists is not None},
+        "ep_in_batch": int(b["screener"].isin(strategies.EP).sum()),
+        "rows": records(ranked[LEVELS + RS_COLS]),
+        "tv": top10.tv_watchlist(ranked["symbol"]),
+    }
+
+
+# One poll's state per process: rows advance through core.step across polls, like the watcher.
+_live: dict[str, Any] = {"key": None, "insts": None, "buy": {}, "ss": {}}
+
+
+def live_rows(top: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {"symbol": s, "ltp": r.get("ltp"), "buy_stop": r, "strong_start": _live["ss"].get(s)}
+        for s, r in _live["buy"].items()
+        if s in {x["symbol"] for x in top["rows"]}
+    ]
+
+
+@app.get("/api/top10/live")
+def top10_live() -> dict[str, Any]:
+    """Which top-10 setups have triggered: buy-stop (LTP >= entry) and the strong-start
+    opening-range rule. Dhan LTP, read-only; never places an order."""
+    import dhan_io
+
+    top, t = top10_list(), now()
+    out: dict[str, Any] = {"for_date": top["for_date"], "polled": t.isoformat(timespec="seconds")}
+    if top["for_date"] != _live["key"]:
+        _live.update(key=top["for_date"], buy={}, ss={})
+    for r in top["rows"]:
+        if r["symbol"] not in _live["buy"]:
+            levels = ("symbol", "side", "entry", "stop", "target", "status")
+            _live["buy"][r["symbol"]] = {k: r[k] for k in levels}
+    if not top["rows"]:
+        return {**out, "state": "empty", "rows": []}
+    if not top10.market_open(t):
+        return {**out, "state": "closed", "rows": live_rows(top)}
+    if top["for_date"] != t.date().isoformat():
+        return {**out, "state": "stale", "rows": live_rows(top)}
+    if not dhan_io.has_creds():
+        return {**out, "state": "no_creds", "rows": live_rows(top)}
+    try:
+        dh, _ = dhan_io.client()
+        if _live["insts"] is None or _live["insts"][0] != top["for_date"]:
+            _live["insts"] = (top["for_date"], dhan_io.instruments())
+        insts = _live["insts"][1]
+        sid = {s: insts[s]["security_id"] for s in _live["buy"] if s in insts}
+        by_sid = dhan_io.ltps(dh, sid.values())
+        prices = {s: by_sid[i] for s, i in sid.items() if i in by_sid}
+        or_done = dt.datetime.combine(t.date(), top10.OPEN) + dt.timedelta(minutes=top10.OR_MINUTES)
+        if t.replace(tzinfo=None) >= or_done:
+            strong_starts(dh, insts, sid, t.date())
+    except dhan_io.DhanError as e:
+        return {**out, "state": "error", "error": str(e), "rows": live_rows(top)}
+    top10.advance(
+        [*_live["buy"].values(), *(x["row"] for x in _live["ss"].values() if x.get("row"))], prices
+    )
+    return {**out, "state": "open", "rows": live_rows(top)}
+
+
+def strong_starts(dh: Any, insts: dict[str, Any], sid: dict[str, str], today: dt.date) -> None:
+    """Opening-range check, once per symbol per day (entries.strong_start, as `bot.py
+    strongstart`): long rows still pending only; a weak start is recorded with its reason."""
+    import dhan_io
+    import entries
+
+    for s, base in _live["buy"].items():
+        if s in _live["ss"] or s not in sid:
+            continue
+        if base["side"] != "long" or base["status"] != "pending":
+            _live["ss"][s] = {"ok": False, "reason": f"buy-stop already {base['status']}"}
+            continue
+        try:
+            bars = dhan_io.intraday(dh, sid[s], top10.OR_MINUTES)
+        except dhan_io.DhanError as e:  # one bad symbol must not abort the rest; retried next poll
+            print(f"strong start {s}: {e}")
+            continue
+        finally:
+            time.sleep(dhan_io.HIST_SLEEP)
+        if bars.empty or bars["date"].iloc[-1].date() != today:
+            continue  # today's opening-range candle not served yet; retry next poll
+        tick = insts[s]["tick"]
+        sig = entries.strong_start(bars, tick=tick, adr=entries.daily_range(bars))
+        row = top10.strong_start_row(base, sig, tick) if sig["ok"] else None
+        _live["ss"][s] = {"ok": bool(sig["ok"]), "reason": sig["reason"], "row": row}

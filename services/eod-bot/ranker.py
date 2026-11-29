@@ -29,6 +29,13 @@ MIN_TRAIN = 40
 Floats = npt.NDArray[np.float64]
 
 
+def rs(close: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Return percentile vs all stocks over 3 months (rs_rank), 1 month, 1 week.
+    close: wide frame, index = date, one column per stock."""
+    return {k: (close / close.shift(n) - 1).rank(axis=1, pct=True)
+            for k, n in (("rs_rank", 63), ("rs_21", 21), ("rs_5", 5))}  # fmt: skip
+
+
 def confluence(hits: pd.DataFrame, trades: pd.DataFrame) -> "pd.Series[float]":
     """Distinct screeners that matched the symbol (filled or not: whether a signal fills is
     decided after it) in the CONFLUENCE_DAYS up to and including each trade's signal date."""
